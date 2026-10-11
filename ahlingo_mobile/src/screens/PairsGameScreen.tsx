@@ -83,6 +83,10 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
   const mismatchResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
+  // Tracks whether any mismatch has occurred in the current exercise,
+  // updated synchronously (unlike gameState.incorrectCount) so the
+  // success/failure decision never reads a stale closure value.
+  const hasIncorrectAttemptRef = useRef(false);
 
   useEffect(() => {
     if (topicId || exerciseInfo) {
@@ -195,6 +199,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
       incorrectCount: 0,
       showCompletionMessage: false,
     });
+    hasIncorrectAttemptRef.current = false;
   };
 
   const handleButtonPress = async (pairId: number, column: number) => {
@@ -270,7 +275,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
         // Record exercise completion
         if (currentExercise) {
           // Exercise is considered successful only if user had no incorrect attempts
-          const isSuccessful = gameState.incorrectCount === 0;
+          const isSuccessful = !hasIncorrectAttemptRef.current;
           await recordExerciseAttemptForCurrentUser(
             currentExercise.id,
             isSuccessful
@@ -285,6 +290,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
       }
     } else {
       // Incorrect match
+      hasIncorrectAttemptRef.current = true;
       setGameState(prevState => ({
         ...prevState,
         incorrectCount: prevState.incorrectCount + 1,
@@ -314,7 +320,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
 
   const handleContinue = () => {
     if (shuffleContext) {
-      const isSuccessful = gameState.incorrectCount === 0;
+      const isSuccessful = !hasIncorrectAttemptRef.current;
       shuffleContext.onComplete(isSuccessful ? 'correct' : 'incorrect');
     } else {
       // Load new exercise
