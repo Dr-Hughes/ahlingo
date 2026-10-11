@@ -1,6 +1,9 @@
 import SQLite, {
   SQLiteDatabase,
   Transaction,
+  ResultSet,
+  ResultSetRowList,
+  SQLiteParam,
 } from 'react-native-sqlite-storage';
 import RNFS from 'react-native-fs';
 import { Platform } from 'react-native';
@@ -38,7 +41,7 @@ const createTestDatabase = (): SQLiteDatabase => {
     close: async () => {},
     transaction: (
       _cb: (tx: Transaction) => void,
-      errorCb?: (err: any) => void,
+      errorCb?: (err: unknown) => void,
       successCb?: () => void
     ) => {
       try {
@@ -50,7 +53,7 @@ const createTestDatabase = (): SQLiteDatabase => {
     },
     readTransaction: (
       _cb: (tx: Transaction) => void,
-      errorCb?: (err: any) => void,
+      errorCb?: (err: unknown) => void,
       successCb?: () => void
     ) => {
       try {
@@ -149,7 +152,7 @@ export const safeCloseDatabase = async (
     // Check if we're in a transaction by querying SQLite's internal state
     let inTransaction = false;
     try {
-      const result = await withTimeout(
+      await withTimeout(
         db.executeSql('PRAGMA journal_mode'),
         TIMEOUTS.QUERY_SHORT
       );
@@ -372,9 +375,38 @@ const getContentDbVersion = async (db: SQLiteDatabase): Promise<number> => {
 };
 
 /**
- * Ensures both databases are copied and up to date
+ * Restore the content database from its `.backup` copy, if one exists.
+ * Used as a best-effort recovery when a freshly-installed content.db fails to attach.
  */
-export const ensureDatabaseCopied = async (): Promise<void> => {
+export const restoreContentDbFromBackup = async (
+  contentDbPath: string
+): Promise<boolean> => {
+  const backupPath = `${contentDbPath}.backup`;
+  try {
+    const backupExists = await RNFS.exists(backupPath);
+    if (!backupExists) {
+      return false;
+    }
+    await RNFS.copyFile(backupPath, contentDbPath);
+    console.log('✅ Content database restored from backup');
+    return true;
+  } catch (restoreError) {
+    console.error(
+      'Failed to restore content database from backup:',
+      restoreError
+    );
+    return false;
+  }
+};
+
+/**
+ * Ensures both databases are copied and up to date
+ * Returns whether the content database was actually updated this call.
+ */
+export const ensureDatabaseCopied = async (): Promise<{
+  contentUpdated: boolean;
+}> => {
+  let contentUpdated = false;
   try {
     const documentsPath =
       Platform.OS === 'ios'
@@ -414,38 +446,86 @@ export const ensureDatabaseCopied = async (): Promise<void> => {
         `🔄 Updating content database to v${bundledContentVersion}...`
       );
 
-      // Backup old content database before replacement (keep one generation)
-      if (contentExists) {
-        const backupPath = `${contentDbPath}.backup`;
-        try {
-          await RNFS.copyFile(contentDbPath, backupPath);
-          console.log('✅ Old content database backed up');
-        } catch (backupError) {
-          console.warn(
-            '⚠️ Failed to backup old content database:',
-            backupError
-          );
+      // Copy the new content database to a temp path first ("copy-then-swap").
+      // This way, if the copy fails partway through, the existing (working)
+      // contentDbPath is left completely untouched.
+      const tempContentDbPath = `${contentDbPath}.new`;
+
+      // Clean up any stale temp file from a previous interrupted attempt.
+      try {
+        if (await RNFS.exists(tempContentDbPath)) {
+          await RNFS.unlink(tempContentDbPath);
         }
+      } catch (cleanupError) {
+        console.warn(
+          '⚠️ Failed to clean up stale temp content database:',
+          cleanupError
+        );
       }
 
-      // Delete old content database if it exists
-      if (contentExists) {
-        await RNFS.unlink(contentDbPath);
-        console.log('✅ Old content database deleted');
-      }
-
-      // Copy new content database from bundle
+      // Copy new content database from bundle into the temp path.
+      // If this throws, we rethrow without having touched contentDbPath.
       await copyDatabaseFromBundle(
         DATABASE_CONFIG.CONTENT_DB.NAME,
         `databases/${DATABASE_CONFIG.CONTENT_DB.NAME}`,
-        contentDbPath
+        tempContentDbPath
       );
 
-      // Verify file integrity after copy
-      const stats = await RNFS.stat(contentDbPath);
-      console.log('Content database file size:', stats.size, 'bytes');
+      // Verify file integrity of the temp copy before swapping it in.
+      const stats = await RNFS.stat(tempContentDbPath);
+      console.log('New content database file size:', stats.size, 'bytes');
       if (stats.size === 0) {
+        // Bad copy - clean up the temp file and leave contentDbPath untouched.
+        try {
+          await RNFS.unlink(tempContentDbPath);
+        } catch (cleanupError) {
+          console.warn(
+            '⚠️ Failed to clean up empty temp content database:',
+            cleanupError
+          );
+        }
         throw new Error('Content database copy failed: file is empty');
+      }
+
+      // Temp copy is verified good - now swap it into place.
+      try {
+        // Backup old content database before replacement (keep one generation)
+        if (contentExists) {
+          const backupPath = `${contentDbPath}.backup`;
+          try {
+            await RNFS.copyFile(contentDbPath, backupPath);
+            console.log('✅ Old content database backed up');
+          } catch (backupError) {
+            console.warn(
+              '⚠️ Failed to backup old content database:',
+              backupError
+            );
+          }
+        }
+
+        if (contentExists) {
+          // Remove the old file immediately before moving the new one into
+          // place, minimizing the window where contentDbPath doesn't exist.
+          await RNFS.unlink(contentDbPath);
+        }
+
+        try {
+          await RNFS.moveFile(tempContentDbPath, contentDbPath);
+        } catch (moveError) {
+          // Fall back to copy+unlink if moveFile isn't suitable across these
+          // paths on this platform.
+          console.warn(
+            '⚠️ moveFile failed, falling back to copy+unlink:',
+            moveError
+          );
+          await RNFS.copyFile(tempContentDbPath, contentDbPath);
+          await RNFS.unlink(tempContentDbPath);
+        }
+
+        console.log('✅ Old content database replaced with new version');
+      } catch (swapError) {
+        console.error('❌ Failed to swap in new content database:', swapError);
+        throw swapError;
       }
 
       // Update stored version
@@ -454,6 +534,7 @@ export const ensureDatabaseCopied = async (): Promise<void> => {
         bundledContentVersion.toString()
       );
       console.log(`✅ Content database updated to v${bundledContentVersion}`);
+      contentUpdated = true;
     } else {
       console.log(
         `✅ Content database is up to date (v${installedContentVersion})`
@@ -494,6 +575,8 @@ export const ensureDatabaseCopied = async (): Promise<void> => {
       const userStats = await RNFS.stat(userDbPath);
       console.log('User database file size:', userStats.size, 'bytes');
     }
+
+    return { contentUpdated };
   } catch (error) {
     console.error('Failed to ensure databases copied:', error);
     throw error;
@@ -534,6 +617,28 @@ const attachContentDatabase = async (db: SQLiteDatabase): Promise<void> => {
 };
 
 /**
+ * Self-heal `user_exercise_attempts` rows whose `exercise_id` no longer
+ * resolves in the current content.db (e.g. after a content-DB update shifted
+ * row ids), but whose `exercise_name` still exists under a (possibly
+ * different) id. Remaps `exercise_id` to the id matching that name.
+ *
+ * This is a mobile-only, best-effort mitigation - it cannot recover rows
+ * whose exercise_name also changed (or disappeared) after a regeneration.
+ */
+export const repairOrphanedExerciseAttempts = async (
+  db: SQLiteDatabase
+): Promise<void> => {
+  await db.executeSql(`
+    UPDATE user_exercise_attempts
+    SET exercise_id = (SELECT id FROM content.exercises_info WHERE exercise_name = user_exercise_attempts.exercise_name)
+    WHERE exercise_name IS NOT NULL
+      AND exercise_id NOT IN (SELECT id FROM content.exercises_info)
+      AND EXISTS (SELECT 1 FROM content.exercises_info WHERE exercise_name = user_exercise_attempts.exercise_name)
+  `);
+  console.log('✅ Orphaned exercise attempts repair pass complete');
+};
+
+/**
  * Initialize the global database connection (call once during app startup)
  * Opens userdata.db and attaches content.db for cross-database queries
  */
@@ -561,7 +666,7 @@ export const initializeDatabase = async (): Promise<void> => {
       console.log('🔄 Initializing two-database architecture...');
 
       // Ensure both databases are copied and up to date
-      await ensureDatabaseCopied();
+      const { contentUpdated } = await ensureDatabaseCopied();
 
       // Determine the correct database path
       const documentsPath =
@@ -570,6 +675,7 @@ export const initializeDatabase = async (): Promise<void> => {
           : RNFS.ExternalDirectoryPath || RNFS.DocumentDirectoryPath;
 
       const userDbPath = `${documentsPath}/${DATABASE_CONFIG.USER_DB.NAME}`;
+      const contentDbPath = `${documentsPath}/${DATABASE_CONFIG.CONTENT_DB.NAME}`;
 
       // Open the user database
       const databaseConfig =
@@ -605,8 +711,48 @@ export const initializeDatabase = async (): Promise<void> => {
         await initializeUserSchema(globalDb);
       }
 
-      // Attach content database
-      await attachContentDatabase(globalDb);
+      // Attach content database. If the just-installed content.db is somehow
+      // bad, attempt a one-time recovery by restoring from the `.backup`
+      // copy and retrying before giving up.
+      try {
+        await attachContentDatabase(globalDb);
+      } catch (attachError) {
+        console.error(
+          '❌ Failed to attach content database, attempting recovery from backup:',
+          attachError
+        );
+        const restored = await restoreContentDbFromBackup(contentDbPath);
+        if (restored) {
+          try {
+            await attachContentDatabase(globalDb);
+            console.log(
+              '✅ Content database recovered from backup and attached'
+            );
+          } catch (retryError) {
+            console.error(
+              '❌ Content database still failed to attach after restoring backup:',
+              retryError
+            );
+            throw attachError;
+          }
+        } else {
+          throw attachError;
+        }
+      }
+
+      // Self-heal exercise attempts whose exercise_id no longer resolves
+      // correctly after a content-DB update (id drift). Only needed when the
+      // content database actually changed this run.
+      if (contentUpdated) {
+        try {
+          await repairOrphanedExerciseAttempts(globalDb);
+        } catch (repairError) {
+          console.error(
+            'Failed to repair orphaned exercise attempts:',
+            repairError
+          );
+        }
+      }
 
       // Run user schema migrations
       await migrateUserSchema(globalDb);
@@ -617,6 +763,7 @@ export const initializeDatabase = async (): Promise<void> => {
       console.error('❌ Database initialization failed:', error);
       globalDb = null;
       isInitialized = false;
+      initializationPromise = null;
       throw error;
     }
   })();
@@ -656,9 +803,9 @@ export const executeQuery = async <T>(
  */
 export const executeSql = async (
   query: string,
-  params: any[] = [],
+  params: SQLiteParam[] = [],
   timeoutMs: number = TIMEOUTS.QUERY_MEDIUM
-): Promise<any[]> => {
+): Promise<ResultSet[]> => {
   return executeQuery(async db => {
     const results = await db.executeSql(query, params);
     return results;
@@ -670,8 +817,16 @@ export const executeSql = async (
  */
 export const executeSqlSingle = async (
   query: string,
-  params: any[] = [],
+  params: SQLiteParam[] = [],
   timeoutMs: number = TIMEOUTS.QUERY_MEDIUM
+  // NOTE: kept as `Promise<any>` rather than `Promise<ResultSet | null>`.
+  // The precise type is what every call site in the files we're allowed to
+  // touch actually expects, but at least one caller outside our permitted
+  // file set (DatabaseService.ts:48, `countResult.rows.item(0).count`)
+  // dereferences the result without a null check, which only type-checks
+  // today because this return type is loose. Tightening it here would break
+  // that file, which we're not allowed to edit. Left as a deliberate,
+  // narrowly-scoped `any` - see the report for details.
 ): Promise<any> => {
   const results = await executeSql(query, params, timeoutMs);
   return results && results[0] ? results[0] : null;
@@ -680,7 +835,7 @@ export const executeSqlSingle = async (
 /**
  * Convert SQL result rows to array of objects
  */
-export const rowsToArray = <T>(rows: any): T[] => {
+export const rowsToArray = <T>(rows: ResultSetRowList): T[] => {
   const result: T[] = [];
   if (rows && rows.length > 0) {
     for (let i = 0; i < rows.length; i++) {
@@ -693,7 +848,9 @@ export const rowsToArray = <T>(rows: any): T[] => {
 /**
  * Get single row from SQL results
  */
-export const getSingleRow = <T>(results: any): T | null => {
+export const getSingleRow = <T>(
+  results: ResultSet | null | undefined
+): T | null => {
   if (results && results.rows && results.rows.length > 0) {
     return results.rows.item(0);
   }
@@ -718,7 +875,7 @@ export const executeTransaction = async <T>(
             reject(error);
           }
         },
-        (error: any) => {
+        (error: unknown) => {
           console.error('Transaction failed:', error);
           reject(error);
         }

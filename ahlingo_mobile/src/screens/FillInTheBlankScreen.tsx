@@ -1,19 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
   Text,
-  ScrollView,
   ActivityIndicator,
   Alert,
   TouchableOpacity,
-  BackHandler,
 } from 'react-native';
-import {
-  RouteProp,
-  useFocusEffect,
-  usePreventRemove,
-} from '@react-navigation/native';
+import { RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
 import {
@@ -22,15 +16,20 @@ import {
   FillInBlankExercise,
 } from '../types';
 import { RootState } from '../store';
-import { WordButton } from '../components';
+import { WordButton, ShuffleProgressBar } from '../components';
 import {
   getRandomFillInBlankExerciseForTopic,
   getFillInBlankExerciseData,
-  getUserContext,
   recordExerciseAttemptForCurrentUser,
-} from '../services/RefactoredDatabaseService';
+} from '../services/ExerciseFacadeService';
+import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 import TTSService from '../services/TTSService';
+import { shuffleArray } from '../utils/arrayUtils';
+import {
+  useShuffleExitGuard,
+  useExerciseParamsGuard,
+} from '../hooks/useShuffleExitGuard';
 
 type FillInTheBlankScreenRouteProp = RouteProp<
   RootStackParamList,
@@ -62,14 +61,7 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
   const { settings } = useSelector((state: RootState) => state.settings);
   const { theme } = useTheme();
 
-  // Safety check: if no topicId or exerciseInfo is provided, go back
-  useEffect(() => {
-    if (!topicId && !exerciseInfo) {
-      Alert.alert('Error', 'No topic selected. Please select a topic first.');
-      navigation.goBack();
-      return;
-    }
-  }, [topicId, exerciseInfo, navigation]);
+  useExerciseParamsGuard(topicId, exerciseInfo, navigation);
 
   const [loading, setLoading] = useState(true);
   const [currentExercise, setCurrentExercise] = useState<ExerciseInfo | null>(
@@ -88,7 +80,6 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
     score: 0,
   });
   const [userLanguage, setUserLanguage] = useState<string>('French');
-  const [userDifficulty, setUserDifficulty] = useState<string>('Beginner');
 
   useEffect(() => {
     if (topicId || exerciseInfo) {
@@ -96,54 +87,7 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
     }
   }, [topicId, exerciseInfo]);
 
-  // Handle back button press when in shuffle mode
-  const handleBackPress = useCallback(() => {
-    if (shuffleContext) {
-      Alert.alert(
-        'Exit Shuffle?',
-        'Your progress will be lost if you exit now.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Exit',
-            style: 'destructive',
-            onPress: () => navigation.navigate('MainMenu'),
-          },
-        ]
-      );
-      return true; // Prevent default back action
-    }
-    return false; // Allow default back action for normal mode
-  }, [shuffleContext, navigation]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (shuffleContext) {
-        const onBackPress = () => handleBackPress();
-        const subscription = BackHandler.addEventListener(
-          'hardwareBackPress',
-          onBackPress
-        );
-        return () => subscription.remove();
-      }
-    }, [shuffleContext, handleBackPress])
-  );
-
-  // Prevent removal when in shuffle mode and show warning
-  usePreventRemove(!!shuffleContext, ({ data }) => {
-    Alert.alert(
-      'Exit Shuffle?',
-      'Your progress will be lost if you exit now.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Exit',
-          style: 'destructive',
-          onPress: () => navigation.navigate('MainMenu'),
-        },
-      ]
-    );
-  });
+  useShuffleExitGuard(shuffleContext, navigation);
 
   const loadFillInBlankData = async () => {
     try {
@@ -163,12 +107,12 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
         userContext.settings.difficulty || settings.difficulty || 'Beginner';
 
       setUserLanguage(language);
-      setUserDifficulty(difficulty);
 
       let exercise: ExerciseInfo | null = null;
 
-      // Check if we're in shuffle mode and have a specific exercise
-      if (shuffleContext && exerciseInfo) {
+      // Use the specific exercise if one was provided (e.g. shuffle mode or
+      // retrying a specific failed exercise) instead of a random one.
+      if (exerciseInfo) {
         exercise = exerciseInfo;
       } else if (topicId) {
         // Get random fill-in-blank exercise for this topic (prioritizing untried exercises)
@@ -220,9 +164,7 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
     const translation = fillInBlank.translation;
 
     // Combine correct and incorrect answers and shuffle them
-    const allWords = [correctAnswer, incorrect1, incorrect2].sort(
-      () => Math.random() - 0.5
-    );
+    const allWords = shuffleArray([correctAnswer, incorrect1, incorrect2]);
 
     setGameState({
       sentence,
@@ -287,7 +229,7 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
   const handleNextExercise = () => {
     if (shuffleContext && gameState.hasSubmitted) {
       // In shuffle mode, proceed to next exercise in shuffle
-      shuffleContext.onComplete(gameState.isCorrect || false);
+      shuffleContext.onComplete(gameState.isCorrect ? 'correct' : 'incorrect');
     } else {
       // In normal mode, load a new exercise
       if (fillInBlankData.length > 1) {
@@ -309,6 +251,12 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
       // If no other exercises in current data, load new data
       loadFillInBlankData();
     }
+  };
+
+  const handleSkip = () => {
+    // Skipping bypasses handleSubmit/recordExerciseAttemptForCurrentUser
+    // entirely, so no attempt is ever recorded for this exercise.
+    shuffleContext?.onComplete('skipped');
   };
 
   const renderSentenceWithBlank = () => {
@@ -342,6 +290,25 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
             onPress={handleRefresh}
           >
             <Text style={styles.refreshButtonText}>🔄 New Exercise</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Shuffle progress + skip - only shown during a shuffle session */}
+      {shuffleContext && (
+        <View style={styles.shuffleHeader}>
+          <View style={styles.shuffleProgressWrapper}>
+            <ShuffleProgressBar
+              current={shuffleContext.currentChallenge}
+              total={shuffleContext.totalChallenges}
+            />
+          </View>
+          <TouchableOpacity
+            style={styles.skipButton}
+            onPress={handleSkip}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.skipButtonText}>Skip</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -485,6 +452,32 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     refreshButtonText: {
       color: currentTheme.colors.background,
       fontSize: currentTheme.typography.fontSizes.base,
+      fontWeight: currentTheme.typography.fontWeights.semibold,
+    },
+    shuffleHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: currentTheme.colors.surface,
+      paddingVertical: currentTheme.spacing.md,
+      paddingHorizontal: currentTheme.spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: currentTheme.colors.border,
+    },
+    shuffleProgressWrapper: {
+      flex: 1,
+    },
+    skipButton: {
+      marginLeft: currentTheme.spacing.base,
+      paddingVertical: currentTheme.spacing.xs,
+      paddingHorizontal: currentTheme.spacing.base,
+      borderRadius: currentTheme.borderRadius.base,
+      borderWidth: 1,
+      borderColor: currentTheme.colors.border,
+      backgroundColor: currentTheme.colors.background,
+    },
+    skipButtonText: {
+      color: currentTheme.colors.textSecondary,
+      fontSize: currentTheme.typography.fontSizes.sm,
       fontWeight: currentTheme.typography.fontWeights.semibold,
     },
     instructionsContainer: {

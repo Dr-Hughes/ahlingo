@@ -190,11 +190,13 @@ export interface ShuffleExercise {
   topicName: string;
 }
 
+export type ShuffleResult = 'correct' | 'incorrect' | 'skipped';
+
 export interface ExerciseShuffleContext {
   isShuffleMode: boolean;
   currentChallenge: number;
   totalChallenges: number;
-  onComplete: (success: boolean) => void;
+  onComplete: (result: ShuffleResult) => void;
 }
 
 export type RootStackParamList = {
@@ -240,13 +242,13 @@ export type RootStackParamList = {
   ExerciseShuffleTransition: {
     currentChallenge: number;
     totalChallenges: number;
-    success: boolean;
+    result: ShuffleResult;
     nextExercise: ShuffleExercise | null;
-    results: boolean[];
+    results: ShuffleResult[];
     exercises: ShuffleExercise[];
   };
   ExerciseShuffleSummary: {
-    results: boolean[];
+    results: ShuffleResult[];
     exercises: ShuffleExercise[];
   };
 };

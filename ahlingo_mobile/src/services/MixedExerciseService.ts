@@ -6,17 +6,10 @@
  * Now includes smart randomization with anti-repetition logic.
  */
 
-import {
-  executeQuery,
-  executeSqlSingle,
-  rowsToArray,
-  getSingleRow,
-} from '../utils/databaseUtils';
+import { executeQuery, rowsToArray } from '../utils/databaseUtils';
 import {
   TopicWithProgress,
   ShuffleExercise,
-  ExerciseInfo,
-  Topic,
   StudyTopicInfo,
   RecentExercise,
 } from '../types';

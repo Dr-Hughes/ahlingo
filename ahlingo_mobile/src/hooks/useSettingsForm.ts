@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { NavigationProp } from '@react-navigation/native';
@@ -7,16 +7,16 @@ import {
   setLoading,
   setError,
 } from '../store/slices/settingsSlice';
+import { getLanguages, getDifficulties } from '../services/DatabaseService';
 import {
-  getLanguages,
-  getDifficulties,
   getMostRecentUser,
   getUserSettings,
   setUserSetting,
   updateUserLogin,
-  resetUserData,
   resetAppCompletely,
-} from '../services/RefactoredDatabaseService';
+  DEFAULT_USERNAME,
+} from '../services/UserService';
+import { SecureStorageService } from '../services/SecureStorageService';
 import { Language, Difficulty, RootStackParamList } from '../types';
 import { DropdownItem } from '../components/Dropdown';
 import { getAvailableThemes, ThemeVariant } from '../utils/theme';
@@ -35,6 +35,15 @@ export interface FormData {
   preferLocalModels: boolean;
   preferredVoices: { [languageCode: string]: string };
 }
+// Free-text fields that are edited via TextInput and should be debounced
+// before persisting, so we don't hit the database on every keystroke.
+const TEXT_INPUT_FIELDS: (keyof FormData)[] = [
+  'apiKey',
+  'serverUrl',
+  'username',
+];
+const AUTO_SAVE_DEBOUNCE_MS = 500;
+
 export type ServerConnectionStatus = 'idle' | 'checking' | 'success' | 'error';
 
 export interface ServerStatusState {
@@ -74,7 +83,7 @@ export const useSettingsForm = (
     apiKey: '',
     serverUrl: '',
     serverModel: '',
-    username: 'default_user',
+    username: DEFAULT_USERNAME,
     theme: themeVariant,
     enableLocalModels: false,
     preferLocalModels: false,
@@ -98,6 +107,9 @@ export const useSettingsForm = (
     []
   );
   const [serverRefreshKey, setServerRefreshKey] = useState(0);
+  const autoSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   const dedupeDropdownItems = useCallback(
     (items: DropdownItem[]): DropdownItem[] => {
@@ -119,19 +131,43 @@ export const useSettingsForm = (
     loadInitialData();
   }, []);
 
-  // Auto-save when form data changes (after initial load)
+  // Auto-save when form data changes (after initial load).
+  // Free-text fields (e.g. API Key, Server URL) are debounced so we don't
+  // write to the database on every keystroke; other fields (toggles,
+  // pickers) still save immediately.
   useEffect(() => {
+    if (autoSaveTimeoutRef.current) {
+      clearTimeout(autoSaveTimeoutRef.current);
+      autoSaveTimeoutRef.current = null;
+    }
+
     if (initialFormData) {
-      const hasChanges = Object.keys(formData).some(key => {
+      const changedKeys = Object.keys(formData).filter(key => {
         const formKey = key as keyof FormData;
         return formData[formKey] !== initialFormData[formKey];
-      });
+      }) as (keyof FormData)[];
 
-      if (hasChanges) {
-        // Auto-save the changes
-        handleAutoSave();
+      if (changedKeys.length > 0) {
+        const isTextOnlyChange = changedKeys.every(key =>
+          TEXT_INPUT_FIELDS.includes(key)
+        );
+
+        if (isTextOnlyChange) {
+          autoSaveTimeoutRef.current = setTimeout(() => {
+            handleAutoSave();
+          }, AUTO_SAVE_DEBOUNCE_MS);
+        } else {
+          handleAutoSave();
+        }
       }
     }
+
+    return () => {
+      if (autoSaveTimeoutRef.current) {
+        clearTimeout(autoSaveTimeoutRef.current);
+        autoSaveTimeoutRef.current = null;
+      }
+    };
   }, [formData, initialFormData]);
 
   const loadInitialData = async () => {
@@ -243,12 +279,14 @@ export const useSettingsForm = (
 
   const handleAutoSave = async () => {
     try {
-      const username = formData.username || 'default_user';
+      const username = formData.username || DEFAULT_USERNAME;
 
       // Save all settings to database silently
       await setUserSetting(username, 'language', formData.language);
       await setUserSetting(username, 'difficulty', formData.difficulty);
-      await setUserSetting(username, 'api_key', formData.apiKey);
+      // The API key is sensitive, so it's stored in the OS secure keychain
+      // rather than in the plaintext SQLite `user_settings` table.
+      await SecureStorageService.setApiKey(formData.apiKey);
       await setUserSetting(username, 'server_url', formData.serverUrl);
       await setUserSetting(username, 'server_model', formData.serverModel);
       await setUserSetting(
@@ -294,6 +332,25 @@ export const useSettingsForm = (
       );
     }
   };
+
+  // Kept in sync with the latest handleAutoSave (which closes over formData)
+  // so the unmount flush below always saves the most recent edit, not a
+  // stale closure from whenever this ref was first created.
+  const handleAutoSaveRef = useRef(handleAutoSave);
+  handleAutoSaveRef.current = handleAutoSave;
+
+  // If the debounced auto-save (see the effect above) hasn't fired yet when
+  // this screen unmounts, flush it immediately instead of discarding it --
+  // otherwise a field edited right before navigating away is silently lost.
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimeoutRef.current) {
+        clearTimeout(autoSaveTimeoutRef.current);
+        autoSaveTimeoutRef.current = null;
+        handleAutoSaveRef.current();
+      }
+    };
+  }, []);
 
   const handleReset = async () => {
     setIsResetting(true);

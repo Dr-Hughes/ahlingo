@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   SafeAreaView,
-  TextInput,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -31,7 +30,6 @@ import {
   getRecentChatForUser,
   getChatById,
   updateChatModel,
-  updateChatName,
 } from '../services/ChatService';
 import {
   OpenAIService,
@@ -39,7 +37,7 @@ import {
   StreamingCallbacks,
 } from '../services/OpenAIService';
 import { ModelService, ModelInfo } from '../services/ModelService';
-import { getUserSettings } from '../services/RefactoredDatabaseService';
+import { getUserSettings } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 import LocalLlamaService from '../services/LocalLlamaService';
 
@@ -52,9 +50,18 @@ interface Props {
   navigation: ChatbotScreenNavigationProp;
 }
 
+type ChatSetupIssueType = 'no_server' | 'no_models' | 'no_working_models';
+
+interface ChatSetupIssue {
+  type: ChatSetupIssueType;
+  icon: string;
+  title: string;
+  message: string;
+}
+
 const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   const settings = useSelector((state: RootState) => state.settings.settings);
-  const { language, difficulty, userId } = useUserData();
+  const { language, difficulty, userId, username } = useUserData();
   const { theme } = useTheme();
 
   const [messages, setMessages] = useState<ChatMessageType[]>([]);
@@ -71,6 +78,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   const [streamController, setStreamController] =
     useState<AbortController | null>(null);
   const [initialChatCreated, setInitialChatCreated] = useState(false);
+  const [setupIssue, setSetupIssue] = useState<ChatSetupIssue | null>(null);
   const messagesScrollViewRef = useRef<ScrollView>(null);
   const scrollToBottom = useCallback(() => {
     messagesScrollViewRef.current?.scrollToEnd({ animated: true });
@@ -183,9 +191,8 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
   const loadAvailableModels = useCallback(async () => {
     try {
-      const userSettings = await getUserSettings(
-        settings.username || 'default_user'
-      );
+      setSetupIssue(null);
+      const userSettings = await getUserSettings(username);
       const includeLocal = userSettings.enable_local_models === 'true' || false;
 
       console.log('🔍 Loading available models...', {
@@ -210,19 +217,15 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       const hasLocalModels = includeLocal && localModels.length > 0;
       const hasRemoteModels = hasServerUrl && remoteModels.length > 0;
 
-      // Show warning if no valid configuration or models
+      // Show an inline empty state if there's no valid configuration or models
       if (!hasServerUrl && !includeLocal) {
-        Alert.alert(
-          'No AI Server Configured',
-          'To use Chat Practice, you need to configure an AI server in Settings or enable local models.\n\nGo to Settings → AI Server to set up your server configuration.',
-          [
-            {
-              text: 'Go to Settings',
-              onPress: () => navigation.navigate('Settings'),
-            },
-            { text: 'Cancel', onPress: () => navigation.goBack() },
-          ]
-        );
+        setSetupIssue({
+          type: 'no_server',
+          icon: '🔌',
+          title: 'No AI Server Configured',
+          message:
+            'To use Chat Practice, you need to configure an AI server in Settings or enable local models.\n\nGo to Settings → AI Server to set up your server configuration.',
+        });
         return;
       }
 
@@ -231,34 +234,29 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           ? `No AI models available. Please check your server configuration in Settings or try enabling local models.\n\nServer: ${userSettings.server_url}`
           : 'No AI models available. Please configure a server in Settings or enable local models.';
 
-        Alert.alert('No AI Models Available', message, [
-          {
-            text: 'Go to Settings',
-            onPress: () => navigation.navigate('Settings'),
-          },
-          { text: 'Cancel', onPress: () => navigation.goBack() },
-        ]);
+        setSetupIssue({
+          type: 'no_models',
+          icon: '🤖',
+          title: 'No AI Models Available',
+          message,
+        });
         return;
       }
 
       if (!hasLocalModels && !hasRemoteModels) {
-        Alert.alert(
-          'No Working AI Models',
-          'Models were found but none are accessible:\n\n' +
+        setSetupIssue({
+          type: 'no_working_models',
+          icon: '⚠️',
+          title: 'No Working AI Models',
+          message:
+            'Models were found but none are accessible:\n\n' +
             (hasServerUrl
               ? '• Server models: Connection failed\n'
               : '• No server configured\n') +
             (includeLocal
               ? '• Local models: None downloaded'
               : '• Local models: Disabled'),
-          [
-            {
-              text: 'Go to Settings',
-              onPress: () => navigation.navigate('Settings'),
-            },
-            { text: 'Cancel', onPress: () => navigation.goBack() },
-          ]
-        );
+        });
         return;
       }
 
@@ -302,7 +300,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         ]
       );
     }
-  }, [settings.username, navigation]); // Added navigation to dependencies
+  }, [username, navigation]); // Added navigation to dependencies
 
   useEffect(() => {
     const initialize = async () => {
@@ -372,15 +370,13 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       const updatedMessages = await getChatMessages(chatId);
       setMessages(updatedMessages);
 
-      const userSettings = await getUserSettings(
-        settings.username || 'default_user'
-      );
+      const userSettings = await getUserSettings(username);
       const isLocalModel = ModelService.isLocalModel(modelId);
 
       console.log('📋 Model routing info:', {
         modelId,
         isLocalModel,
-        username: settings.username || 'default_user',
+        username,
       });
 
       setIsLoading(false);
@@ -609,6 +605,24 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.colors.primary} />
           <Text style={styles.loadingText}>Loading...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (setupIssue) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.setupStateContainer}>
+          <Text style={styles.setupStateIcon}>{setupIssue.icon}</Text>
+          <Text style={styles.setupStateTitle}>{setupIssue.title}</Text>
+          <Text style={styles.setupStateMessage}>{setupIssue.message}</Text>
+          <TouchableOpacity
+            style={styles.setupStateButton}
+            onPress={() => navigation.navigate('Settings')}
+          >
+            <Text style={styles.setupStateButtonText}>Go to Settings</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -945,6 +959,42 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       flex: 1,
       justifyContent: 'center',
       alignItems: 'center',
+    },
+    setupStateContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: currentTheme.spacing['4xl'],
+    },
+    setupStateIcon: {
+      fontSize: 64,
+      marginBottom: currentTheme.spacing.lg,
+    },
+    setupStateTitle: {
+      fontSize: currentTheme.typography.fontSizes['2xl'],
+      fontWeight: currentTheme.typography.fontWeights.bold,
+      color: currentTheme.colors.text,
+      marginBottom: currentTheme.spacing.base,
+      textAlign: 'center',
+    },
+    setupStateMessage: {
+      fontSize: currentTheme.typography.fontSizes.lg,
+      color: currentTheme.colors.textSecondary,
+      textAlign: 'center',
+      marginBottom: currentTheme.spacing.xl,
+      lineHeight: currentTheme.typography.fontSizes.lg * 1.4,
+    },
+    setupStateButton: {
+      paddingHorizontal: currentTheme.spacing.xl,
+      paddingVertical: currentTheme.spacing.md,
+      borderRadius: currentTheme.borderRadius.base,
+      backgroundColor: currentTheme.colors.primary,
+      ...currentTheme.shadows.sm,
+    },
+    setupStateButtonText: {
+      fontSize: currentTheme.typography.fontSizes.base,
+      color: currentTheme.colors.background,
+      fontWeight: currentTheme.typography.fontWeights.semibold,
     },
     loadingText: {
       marginTop: currentTheme.spacing.lg,

@@ -119,10 +119,14 @@ const MainMenuScreen: React.FC<Props> = ({ navigation }) => {
     } else if (item.title === 'Chat Practice') {
       // Quick validation before navigating to Chat Practice
       try {
-        const { getUserSettings } = await import(
-          '../services/RefactoredDatabaseService'
+        const { getUserSettings, getMostRecentUser } = await import(
+          '../services/UserService'
         );
-        const userSettings = await getUserSettings('default_user'); // Use default for quick check
+        // Resolve the actual current user rather than assuming the default
+        // username, so this quick check reflects whichever user is really
+        // signed in.
+        const username = await getMostRecentUser();
+        const userSettings = await getUserSettings(username);
 
         const hasServerUrl =
           userSettings.server_url && userSettings.server_url.trim() !== '';

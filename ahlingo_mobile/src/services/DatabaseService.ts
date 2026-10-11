@@ -1,10 +1,10 @@
 import {
   executeSqlSingle,
-  getSingleRow,
   rowsToArray,
 } from '../utils/databaseUtils';
 import { SQL_QUERIES, TIMEOUTS } from '../utils/constants';
 import { Language, Topic, Difficulty } from '../types';
+import { reportDbError } from './dbErrorReporter';
 
 /**
  * Main database service - provides access to basic data
@@ -51,6 +51,7 @@ export const logDatabaseTables = async (): Promise<void> => {
           `     Error counting rows:`,
           error instanceof Error ? error.message : error
         );
+        reportDbError(`logDatabaseTables:countRows:${tableName}`, error);
       }
 
       // Get column info for each table
@@ -75,6 +76,7 @@ export const logDatabaseTables = async (): Promise<void> => {
           `     Error getting columns:`,
           colError instanceof Error ? colError.message : colError
         );
+        reportDbError(`logDatabaseTables:getColumns:${tableName}`, colError);
       }
 
       console.log(''); // Empty line for readability
@@ -82,6 +84,7 @@ export const logDatabaseTables = async (): Promise<void> => {
   } catch (error) {
     console.error('❌ Database Error:', error);
     console.error('Details:', error instanceof Error ? error.message : error);
+    reportDbError('logDatabaseTables', error);
   }
 };
 
@@ -99,6 +102,9 @@ export const getLanguages = async (): Promise<Language[]> => {
     return results ? rowsToArray<Language>(results.rows) : [];
   } catch (error) {
     console.error('Failed to get languages:', error);
+    // Swallowed to [] so callers can keep assuming an array; a real failure
+    // here (vs. a genuinely empty table) is indistinguishable without this.
+    reportDbError('getLanguages', error);
     return [];
   }
 };
@@ -117,6 +123,7 @@ export const getDifficulties = async (): Promise<Difficulty[]> => {
     return results ? rowsToArray<Difficulty>(results.rows) : [];
   } catch (error) {
     console.error('Failed to get difficulties:', error);
+    reportDbError('getDifficulties', error);
     return [];
   }
 };
@@ -135,6 +142,7 @@ export const getTopics = async (): Promise<Topic[]> => {
     return results ? rowsToArray<Topic>(results.rows) : [];
   } catch (error) {
     console.error('Failed to get topics:', error);
+    reportDbError('getTopics', error);
     return [];
   }
 };
@@ -155,6 +163,7 @@ export const getExercisesByLesson = async (
     return results ? rowsToArray(results.rows) : [];
   } catch (error) {
     console.error('Failed to get exercises by lesson:', error);
+    reportDbError('getExercisesByLesson', error);
     return [];
   }
 };

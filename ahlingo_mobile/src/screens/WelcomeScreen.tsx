@@ -13,12 +13,12 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
+import { getLanguages, getDifficulties } from '../services/DatabaseService';
 import {
-  getLanguages,
-  getDifficulties,
   setUserSetting,
   getUserId,
-} from '../services/RefactoredDatabaseService';
+  DEFAULT_USERNAME,
+} from '../services/UserService';
 import { setSettings } from '../store/slices/settingsSlice';
 import { useDispatch } from 'react-redux';
 import { Language, Difficulty } from '../types';
@@ -111,7 +111,7 @@ const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
       setSaving(true);
 
       // Create new user with default username
-      const username = 'default_user';
+      const username = DEFAULT_USERNAME;
       const userId = await getUserId(username);
 
       if (!userId) {

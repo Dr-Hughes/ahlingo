@@ -1,24 +1,16 @@
 import React, { useState, useRef, useCallback } from 'react';
-import {
-  View,
-  StyleSheet,
-  Text,
-  ScrollView,
-  ActivityIndicator,
-  Alert,
-} from 'react-native';
+import { View, StyleSheet, Text, ScrollView, Alert } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import { RootStackParamList } from '../types';
+import { getUserStatsAndSummary } from '../services/StatsService';
 import {
-  getUserStatsByTopic,
-  getUserProgressSummary,
-  getUserStatsAndSummary,
   getMostRecentUser,
   getUserSettings,
   getUserId,
-} from '../services/RefactoredDatabaseService';
+} from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
+import SkeletonLoader from '../components/SkeletonLoader';
 
 type StatsScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -46,7 +38,7 @@ interface ProgressSummary {
   success_rate: number;
 }
 
-const StatsScreen: React.FC<Props> = ({ navigation }) => {
+const StatsScreen: React.FC<Props> = () => {
   const { theme } = useTheme();
   const [loading, setLoading] = useState(true);
   const [topicStats, setTopicStats] = useState<TopicStats[]>([]);
@@ -54,7 +46,12 @@ const StatsScreen: React.FC<Props> = ({ navigation }) => {
     useState<ProgressSummary | null>(null);
   const [userLanguage, setUserLanguage] = useState<string>('');
   const [userDifficulty, setUserDifficulty] = useState<string>('');
-  const abortControllerRef = useRef<AbortController | null>(null);
+  // Guards against setState after the screen has lost focus/unmounted and
+  // against overlapping loads. Each underlying DB call already enforces its
+  // own timeout (see `withTimeout`/`executeQuery` in databaseUtils.ts), so
+  // this screen no longer needs its own AbortController/Promise.race layer
+  // on top of that -- it just needs to not update state once it's gone.
+  const isActiveRef = useRef(true);
   const isLoadingRef = useRef(false);
 
   const loadUserStats = useCallback(async () => {
@@ -66,70 +63,20 @@ const StatsScreen: React.FC<Props> = ({ navigation }) => {
       return;
     }
 
-    // Cancel any previous request
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    // Set loading guard
     isLoadingRef.current = true;
-
-    // Create new abort controller
-    abortControllerRef.current = new AbortController();
-    const signal = abortControllerRef.current.signal;
 
     try {
       setLoading(true);
 
-      const raceWithTimeout = async <T,>(task: Promise<T>): Promise<T> => {
-        let timeoutId: ReturnType<typeof setTimeout>;
-        let cleanupCalled = false;
-        let onAbort: () => void = () => {};
-
-        const cleanup = () => {
-          if (cleanupCalled) return;
-          cleanupCalled = true;
-          clearTimeout(timeoutId);
-          signal.removeEventListener('abort', onAbort);
-        };
-
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          onAbort = () => {
-            cleanup();
-            reject(new Error('Request was cancelled'));
-          };
-
-          timeoutId = setTimeout(() => {
-            cleanup();
-            reject(new Error('Database operation timed out'));
-          }, 10000);
-
-          signal.addEventListener('abort', onAbort);
-        });
-
-        try {
-          return await Promise.race([task, timeoutPromise]);
-        } finally {
-          cleanup();
-        }
-      };
-
       // Get user settings (this creates user if doesn't exist)
-      const username = await raceWithTimeout(getMostRecentUser());
-
-      if (signal.aborted) return;
-
-      const userSettings = await raceWithTimeout(getUserSettings(username));
-
-      if (signal.aborted) return;
+      const username = await getMostRecentUser();
+      const userSettings = await getUserSettings(username);
 
       // Now get the user ID
-      const userId = await raceWithTimeout(getUserId(username));
-
-      if (signal.aborted) return;
+      const userId = await getUserId(username);
 
       if (!userId) {
-        if (!signal.aborted) {
+        if (isActiveRef.current) {
           setLoading(false);
           Alert.alert('Error', 'Failed to initialize user. Please try again.');
         }
@@ -140,45 +87,37 @@ const StatsScreen: React.FC<Props> = ({ navigation }) => {
       const language = userSettings.language || 'French';
       const difficulty = userSettings.difficulty || 'Beginner';
 
+      if (!isActiveRef.current) return;
+
       // Store for display in UI
       setUserLanguage(language);
       setUserDifficulty(difficulty);
 
-      // Load topic stats and progress summary with timeout using batched function
-      const { stats: topicData, summary: summaryData } = await raceWithTimeout(
-        getUserStatsAndSummary(userId, language, difficulty)
-      );
+      // Load topic stats and progress summary using batched function
+      const { stats: topicData, summary: summaryData } =
+        await getUserStatsAndSummary(userId, language, difficulty);
 
-      if (signal.aborted) return;
+      if (!isActiveRef.current) return;
 
       setTopicStats(topicData);
       setProgressSummary(summaryData);
     } catch (error) {
-      if (signal.aborted) return;
+      if (!isActiveRef.current) return;
 
       console.error('Failed to load user stats:', error);
-      if (
-        error instanceof Error &&
-        error.message === 'Database operation timed out'
-      ) {
-        Alert.alert(
-          'Timeout',
-          'Loading statistics is taking too long. Please try again.'
-        );
-      } else if (
-        error instanceof Error &&
-        error.message === 'Request was cancelled'
-      ) {
-        // Don't show alert for cancelled requests
-        return;
-      } else {
-        Alert.alert('Error', 'Failed to load statistics. Please try again.');
-      }
+      const isTimeout =
+        error instanceof Error && error.message.includes('timed out');
+      Alert.alert(
+        isTimeout ? 'Timeout' : 'Error',
+        isTimeout
+          ? 'Loading statistics is taking too long. Please try again.'
+          : 'Failed to load statistics. Please try again.'
+      );
     } finally {
       // Always clear the loading guard
       isLoadingRef.current = false;
 
-      if (!signal.aborted) {
+      if (isActiveRef.current) {
         setLoading(false);
       }
     }
@@ -186,20 +125,18 @@ const StatsScreen: React.FC<Props> = ({ navigation }) => {
 
   useFocusEffect(
     useCallback(() => {
+      isActiveRef.current = true;
       loadUserStats();
 
       // Cleanup function - runs when screen loses focus or unmounts
       return () => {
-        if (abortControllerRef.current) {
-          abortControllerRef.current.abort();
-          abortControllerRef.current = null;
-        }
+        isActiveRef.current = false;
         // Clear loading guard
         isLoadingRef.current = false;
         // Reset loading state when leaving screen
         setLoading(true);
       };
-    }, []) // Remove loadUserStats dependency to prevent re-creation
+    }, [loadUserStats])
   );
 
   const renderProgressBar = (percentage: number) => {
@@ -222,9 +159,60 @@ const StatsScreen: React.FC<Props> = ({ navigation }) => {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-        <Text style={styles.loadingText}>Loading your statistics...</Text>
+      <View style={styles.container} testID="stats-loading">
+        <ScrollView
+          style={styles.scrollView}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Overall Progress Summary skeleton */}
+          <View style={styles.summaryCard}>
+            <SkeletonLoader
+              width="55%"
+              height={22}
+              style={styles.skeletonCentered}
+            />
+            <SkeletonLoader
+              width="40%"
+              height={14}
+              style={[styles.skeletonCentered, styles.skeletonSpacingLg]}
+            />
+            <View style={[styles.summaryStats, styles.skeletonSpacingXl]}>
+              <SkeletonLoader width={48} height={32} />
+              <SkeletonLoader width={48} height={32} />
+              <SkeletonLoader width={48} height={32} />
+            </View>
+            <SkeletonLoader
+              width="100%"
+              height={12}
+              style={styles.skeletonSpacingLg}
+            />
+            <SkeletonLoader width="100%" height={12} />
+          </View>
+
+          {/* Topic Breakdown skeleton */}
+          <View style={styles.topicsSection}>
+            <SkeletonLoader
+              width="45%"
+              height={20}
+              style={styles.skeletonSpacingMd}
+            />
+            {[1, 2, 3].map(key => (
+              <View key={key} style={styles.topicCard}>
+                <SkeletonLoader
+                  width="60%"
+                  height={16}
+                  style={styles.skeletonSpacingMd}
+                />
+                <SkeletonLoader
+                  width="35%"
+                  height={12}
+                  style={styles.skeletonSpacingLg}
+                />
+                <SkeletonLoader width="100%" height={10} />
+              </View>
+            ))}
+          </View>
+        </ScrollView>
       </View>
     );
   }
@@ -291,7 +279,7 @@ const StatsScreen: React.FC<Props> = ({ navigation }) => {
             </Text>
           )}
           {topicStats.length > 0 ? (
-            topicStats.map((topic, index) => (
+            topicStats.map(topic => (
               <View key={topic.topic_id} style={styles.topicCard}>
                 <View style={styles.topicHeader}>
                   <Text style={styles.topicName}>{topic.topic}</Text>
@@ -324,17 +312,6 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     container: {
       flex: 1,
       backgroundColor: currentTheme.colors.background,
-    },
-    loadingContainer: {
-      flex: 1,
-      justifyContent: 'center',
-      alignItems: 'center',
-      backgroundColor: currentTheme.colors.background,
-    },
-    loadingText: {
-      marginTop: currentTheme.spacing.lg,
-      fontSize: currentTheme.typography.fontSizes.lg,
-      color: currentTheme.colors.textSecondary,
     },
     scrollView: {
       flex: 1,
@@ -470,6 +447,18 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       fontSize: currentTheme.typography.fontSizes.base,
       color: currentTheme.colors.textLight,
       textAlign: 'center',
+    },
+    skeletonCentered: {
+      alignSelf: 'center',
+    },
+    skeletonSpacingMd: {
+      marginTop: currentTheme.spacing.base,
+    },
+    skeletonSpacingLg: {
+      marginTop: currentTheme.spacing.lg,
+    },
+    skeletonSpacingXl: {
+      marginTop: currentTheme.spacing.xl,
     },
   });
 

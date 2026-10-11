@@ -1,5 +1,56 @@
 import { executeSqlSingle, rowsToArray } from '../utils/databaseUtils';
 import { SQL_QUERIES, TIMEOUTS } from '../utils/constants';
+import { reportDbError } from './dbErrorReporter';
+import { SQLiteParam } from 'react-native-sqlite-storage';
+
+/**
+ * Builds the positional params array for `SQL_QUERIES.GET_USER_STATS_BY_TOPIC`.
+ *
+ * react-native-sqlite-storage only binds `?` placeholders positionally (no
+ * `:name`/`@name` object binding - confirmed by its own addStatement()
+ * implementation, which only reads `values` when `values.constructor ===
+ * Array`; anything else is bound as zero params, silently). That means the
+ * query's 11 placeholders and this array must stay in the exact same order.
+ * Each entry below is commented with the `?` position (matching the
+ * placeholder-order comment above the query in constants.ts) it fills, so a
+ * future edit to either side has an obvious, co-located checklist to update.
+ */
+const buildStatsByTopicParams = (
+  userId: number,
+  language: string,
+  difficulty: string
+): SQLiteParam[] => [
+  language, // 1: non-pairs count language
+  difficulty, // 2: non-pairs count difficulty
+  language, // 3: pairs count language
+  difficulty, // 4: pairs count difficulty
+  userId, // 5: attempts LEFT JOIN user_id
+  language, // 6: WHERE language
+  difficulty, // 7: WHERE difficulty
+  language, // 8: HAVING non-pairs count language
+  difficulty, // 9: HAVING non-pairs count difficulty
+  language, // 10: HAVING pairs count language
+  difficulty, // 11: HAVING pairs count difficulty
+];
+
+/**
+ * Builds the positional params array for `SQL_QUERIES.GET_USER_PROGRESS_SUMMARY`.
+ * See `buildStatsByTopicParams` above for why this has to stay positional and
+ * in sync with the query's placeholder order (also commented in constants.ts).
+ */
+const buildProgressSummaryParams = (
+  userId: number,
+  language: string,
+  difficulty: string
+): SQLiteParam[] => [
+  language, // 1: non-pairs count language
+  difficulty, // 2: non-pairs count difficulty
+  language, // 3: pairs count language
+  difficulty, // 4: pairs count difficulty
+  userId, // 5: attempts LEFT JOIN user_id
+  language, // 6: WHERE language
+  difficulty, // 7: WHERE difficulty
+];
 
 /**
  * User statistics and progress tracking service
@@ -28,7 +79,9 @@ export interface FailedExercise {
   exercise_type: string;
   topic: string;
   topic_id: number;
+  difficulty_id: number;
   difficulty_level: string;
+  language_id: number;
   language: string;
   last_failed_date: string;
 }
@@ -42,7 +95,10 @@ export const getUserStatsByTopic = async (
   difficulty: string
 ): Promise<TopicStats[]> => {
   try {
-    // Validate input
+    // Validate input. This is a caller bug (not a DB failure) being
+    // swallowed to an empty array -- e.g. a screen reading stats before the
+    // user record has loaded -- so it is not routed through reportDbError,
+    // but it can mask the same symptom as a real query failure downstream.
     if (!userId || userId <= 0) {
       console.error('Invalid userId provided to getUserStatsByTopic:', userId);
       return [];
@@ -50,19 +106,7 @@ export const getUserStatsByTopic = async (
 
     const results = await executeSqlSingle(
       SQL_QUERIES.GET_USER_STATS_BY_TOPIC,
-      [
-        language,
-        difficulty,
-        language,
-        difficulty,
-        userId,
-        language,
-        difficulty,
-        language,
-        difficulty,
-        language,
-        difficulty,
-      ],
+      buildStatsByTopicParams(userId, language, difficulty),
       TIMEOUTS.QUERY_LONG
     );
 
@@ -70,7 +114,9 @@ export const getUserStatsByTopic = async (
       return [];
     }
 
-    const stats = rowsToArray<any>(results.rows);
+    const stats = rowsToArray<Omit<TopicStats, 'completion_percentage'>>(
+      results.rows
+    );
     return stats.map(stat => ({
       ...stat,
       completion_percentage:
@@ -80,6 +126,7 @@ export const getUserStatsByTopic = async (
     }));
   } catch (error) {
     console.error('Failed to get user stats by topic:', error);
+    reportDbError('getUserStatsByTopic', error);
     return [];
   }
 };
@@ -104,15 +151,7 @@ export const getUserProgressSummary = async (
 
     const results = await executeSqlSingle(
       SQL_QUERIES.GET_USER_PROGRESS_SUMMARY,
-      [
-        language,
-        difficulty,
-        language,
-        difficulty,
-        userId,
-        language,
-        difficulty,
-      ],
+      buildProgressSummaryParams(userId, language, difficulty),
       TIMEOUTS.QUERY_LONG
     );
 
@@ -136,6 +175,7 @@ export const getUserProgressSummary = async (
     return getDefaultProgressSummary();
   } catch (error) {
     console.error('Failed to get user progress summary:', error);
+    reportDbError('getUserProgressSummary', error);
     return getDefaultProgressSummary();
   }
 };
@@ -164,43 +204,31 @@ export const getUserStatsAndSummary = async (
       };
     }
 
-    // Execute both queries in parallel
+    // Execute both queries in parallel. NOTE: Promise.all means a failure in
+    // either query rejects both -- the outer catch below then discards a
+    // *successful* result from the other query too, falling back to an
+    // empty stats array AND a zeroed summary even though only one of the two
+    // actually failed. That's a bigger loss of (valid) data than the
+    // single-query functions above suffer, worth knowing about if this
+    // function starts getting blamed for "stats reset to zero" reports.
     const [statsResults, summaryResults] = await Promise.all([
       executeSqlSingle(
         SQL_QUERIES.GET_USER_STATS_BY_TOPIC,
-        [
-          language,
-          difficulty,
-          language,
-          difficulty,
-          userId,
-          language,
-          difficulty,
-          language,
-          difficulty,
-          language,
-          difficulty,
-        ],
+        buildStatsByTopicParams(userId, language, difficulty),
         TIMEOUTS.QUERY_LONG
       ),
       executeSqlSingle(
         SQL_QUERIES.GET_USER_PROGRESS_SUMMARY,
-        [
-          language,
-          difficulty,
-          language,
-          difficulty,
-          userId,
-          language,
-          difficulty,
-        ],
+        buildProgressSummaryParams(userId, language, difficulty),
         TIMEOUTS.QUERY_LONG
       ),
     ]);
 
     // Process stats results
     const stats = statsResults
-      ? rowsToArray<any>(statsResults.rows).map(stat => ({
+      ? rowsToArray<Omit<TopicStats, 'completion_percentage'>>(
+          statsResults.rows
+        ).map(stat => ({
           ...stat,
           completion_percentage:
             stat.total_exercises > 0
@@ -239,6 +267,7 @@ export const getUserStatsAndSummary = async (
     return { stats, summary };
   } catch (error) {
     console.error('Failed to get user stats and summary:', error);
+    reportDbError('getUserStatsAndSummary', error);
     return {
       stats: [],
       summary: getDefaultProgressSummary(),
@@ -271,6 +300,7 @@ export const getUserFailedExercises = async (
     return results ? rowsToArray<FailedExercise>(results.rows) : [];
   } catch (error) {
     console.error('Failed to get user failed exercises:', error);
+    reportDbError('getUserFailedExercises', error);
     return [];
   }
 };

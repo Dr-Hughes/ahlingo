@@ -6,7 +6,7 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
-import { checkUsersExist } from '../services/RefactoredDatabaseService';
+import { checkUsersExist } from '../services/UserService';
 import { ActivityIndicator, View, Text } from 'react-native';
 import HeaderIconButton from '../components/HeaderIconButton';
 
@@ -76,7 +76,7 @@ import ChatbotScreen from '../screens/ChatbotScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import StatsScreen from '../screens/StatsScreen';
 import RetryMistakesScreen from '../screens/RetryMistakesScreen';
-import StudyTopicScreen from '../screens/StudyTopicScreen';
+import StudyTopicSelectionScreen from '../screens/StudyTopicSelectionScreen';
 import StudyTopicShuffleScreen from '../screens/StudyTopicShuffleScreen';
 import FillInTheBlankScreen from '../screens/FillInTheBlankScreen';
 import ExerciseShuffleStartScreen from '../screens/ExerciseShuffleStartScreen';
@@ -212,7 +212,7 @@ const AppNavigator: React.FC = () => {
         />
         <Stack.Screen
           name="StudyTopic"
-          component={StudyTopicScreen}
+          component={StudyTopicSelectionScreen}
           options={({ navigation }) => ({
             title: 'Study Topic',
             headerLeft: () => <MainMenuBackButton navigation={navigation} />,

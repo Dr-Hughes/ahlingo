@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,13 +8,18 @@ import {
   BackHandler,
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RouteProp, useFocusEffect } from '@react-navigation/native';
+import {
+  RouteProp,
+  useFocusEffect,
+  usePreventRemove,
+} from '@react-navigation/native';
 import {
   RootStackParamList,
   ExerciseShuffleContext,
-  ShuffleExercise,
+  ShuffleResult,
 } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
+import ShuffleProgressBar from '../components/ShuffleProgressBar';
 
 type StudyTopicShuffleScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -32,7 +37,7 @@ interface Props {
 }
 
 const StudyTopicShuffleScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { topicId, topicName, exercises } = route.params;
+  const { topicName, exercises } = route.params;
   const { theme } = useTheme();
 
   // Handle back button press
@@ -63,6 +68,11 @@ const StudyTopicShuffleScreen: React.FC<Props> = ({ navigation, route }) => {
     }, [handleBackPress])
   );
 
+  // Prevent removal (e.g. swipe-back or header back button) and show the
+  // same warning as the hardware-back handler above, so both paths always
+  // agree on wording/behavior.
+  usePreventRemove(true, handleBackPress);
+
   const startStudySession = () => {
     const firstExercise = exercises[0];
 
@@ -70,21 +80,21 @@ const StudyTopicShuffleScreen: React.FC<Props> = ({ navigation, route }) => {
       isShuffleMode: true,
       currentChallenge: 1,
       totalChallenges: exercises.length,
-      onComplete: (success: boolean) => {
+      onComplete: (result: ShuffleResult) => {
         // Navigate to transition screen with result tracking
         if (exercises.length > 1) {
           navigation.navigate('ExerciseShuffleTransition', {
             currentChallenge: 1,
             totalChallenges: exercises.length,
-            success,
+            result,
             nextExercise: exercises[1],
-            results: [success],
+            results: [result],
             exercises,
           });
         } else {
           // Only one exercise, go to summary
           navigation.navigate('ExerciseShuffleSummary', {
-            results: [success],
+            results: [result],
             exercises,
           });
         }
@@ -131,9 +141,7 @@ const StudyTopicShuffleScreen: React.FC<Props> = ({ navigation, route }) => {
         <Text style={styles.subtitle}>Ready to dive deep?</Text>
 
         <View style={styles.challengeIndicator}>
-          <Text style={styles.challengeText}>
-            Challenge 1/{exercises.length}
-          </Text>
+          <ShuffleProgressBar current={1} total={exercises.length} />
         </View>
 
         <View style={styles.exercisePreview}>
@@ -209,10 +217,8 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       marginBottom: currentTheme.spacing.xl,
     },
     challengeIndicator: {
-      backgroundColor: currentTheme.colors.primary,
-      paddingVertical: currentTheme.spacing.base,
+      width: '100%',
       paddingHorizontal: currentTheme.spacing.lg,
-      borderRadius: currentTheme.borderRadius.lg,
       marginBottom: currentTheme.spacing.xl,
     },
     challengeText: {

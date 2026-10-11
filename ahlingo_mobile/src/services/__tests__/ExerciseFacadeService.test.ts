@@ -1,13 +1,15 @@
 import {
-  getUserContext,
   recordExerciseAttemptForCurrentUser,
-  getTopicsWithProgressForExerciseType,
-  getRandomMixedExercisesForTopic,
   getConversationExerciseWithData,
   getTranslationExerciseWithData,
   getFillInBlankExerciseWithData,
   getPairsExerciseWithData,
-} from '../RefactoredDatabaseService';
+} from '../ExerciseFacadeService';
+import {
+  getTopicsWithProgressForExerciseType,
+  getRandomMixedExercisesForTopic,
+} from '../MixedExerciseService';
+import { getUserContext } from '../UserService';
 
 // Mock the new database utilities
 const mockExecuteSqlSingle = jest.fn();
@@ -34,7 +36,7 @@ jest.mock('react-native-sqlite-storage', () => ({
   enablePromise: jest.fn(),
 }));
 
-describe('RefactoredDatabaseService', () => {
+describe('ExerciseFacadeService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 

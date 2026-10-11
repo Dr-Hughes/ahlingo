@@ -1,71 +1,21 @@
 /**
- * Refactored Database Service
+ * Exercise Facade Service
  *
- * This is a cleaned-up version of SimpleDatabaseService that uses the new
- * centralized utilities and services. This demonstrates the improvements
- * while maintaining backward compatibility.
+ * Exercise-type-parameterized convenience wrappers over the generic exercise
+ * services — not a compatibility shim. These functions give each exercise
+ * type (pairs, conversation, translation, fill-in-blank) its own
+ * purpose-named entry point over the shared `BaseExerciseService` /
+ * `MixedExerciseService` primitives, plus a couple of small multi-step
+ * helpers (resolving the current user before recording an attempt,
+ * combining an exercise with its related data) that are genuinely more than
+ * a pass-through.
  */
-
-// Re-export everything from the new modular services
-export {
-  getMostRecentUser,
-  getUserSettings,
-  setUserSetting,
-  updateUserLogin,
-  getUserId,
-  getUserContext,
-  resetUserData,
-  checkUsersExist,
-  resetAppCompletely,
-  type UserSettings,
-} from './UserService';
-
-export {
-  getLanguages,
-  getDifficulties,
-  getTopics,
-  getExercisesByLesson,
-  logDatabaseTables,
-} from './DatabaseService';
-
-export {
-  getTopicsForExerciseType,
-  getRandomExerciseForTopic as getRandomExerciseForTopicBase,
-  getExerciseData,
-  recordExerciseAttempt,
-  getTopicNameForExercise,
-} from './BaseExerciseService';
-
-export {
-  getConversationSummary,
-  getRandomConversationSummaries,
-} from './ConversationExerciseService';
-
-export {
-  getUserStatsByTopic,
-  getUserProgressSummary,
-  getUserStatsAndSummary,
-  getUserFailedExercises,
-  type TopicStats,
-  type ProgressSummary,
-  type FailedExercise,
-} from './StatsService';
-
-export {
-  getTopicsWithProgressForExerciseType,
-  getRandomMixedExercisesForTopic,
-  getRandomMixedExercises,
-  getTopicsForStudy,
-  getTopicProgress,
-} from './MixedExerciseService';
-
-// Initialize database on app startup
-export { initializeDatabase, closeDatabase } from '../utils/databaseUtils';
 
 // Backward compatibility functions that map to the new services
 import {
   getTopicsForExerciseType,
   getRandomExerciseForTopic as getRandomExerciseForTopicBase,
+  getExerciseData,
   recordExerciseAttempt,
   getTopicNameForExercise,
 } from './BaseExerciseService';
@@ -123,8 +73,6 @@ export const getTopicsForFillInBlank = (language: string, difficulty: string) =>
   getTopicsForExerciseType('fill_in_blank', language, difficulty);
 
 // Exercise data functions with fallback logic
-import { getExerciseData } from './BaseExerciseService';
-
 export const getPairExercises = (exerciseId: number) =>
   getExerciseData(exerciseId, 'pairs');
 
@@ -158,7 +106,7 @@ export const getConversationExerciseWithData = async (
   topicId: number,
   language: string,
   difficulty: string,
-  userId?: number | null
+  _userId?: number | null
 ) => {
   const exercise = await getRandomConversationExerciseForTopic(
     topicId,
@@ -185,7 +133,7 @@ export const getTranslationExerciseWithData = async (
   topicId: number,
   language: string,
   difficulty: string,
-  userId?: number | null
+  _userId?: number | null
 ) => {
   const exercise = await getRandomTranslationExerciseForTopic(
     topicId,
@@ -208,7 +156,7 @@ export const getFillInBlankExerciseWithData = async (
   topicId: number,
   language: string,
   difficulty: string,
-  userId?: number | null
+  _userId?: number | null
 ) => {
   const exercise = await getRandomFillInBlankExerciseForTopic(
     topicId,
@@ -231,7 +179,7 @@ export const getPairsExerciseWithData = async (
   topicId: number,
   language: string,
   difficulty: string,
-  userId?: number | null
+  _userId?: number | null
 ) => {
   const exercise = await getRandomExerciseForTopic(
     topicId,

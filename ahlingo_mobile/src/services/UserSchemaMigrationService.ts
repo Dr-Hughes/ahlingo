@@ -23,34 +23,46 @@ export const USER_SCHEMA_MIGRATIONS: Migration[] = [
   {
     version: 1,
     description: 'Initial user schema',
-    up: async (db: SQLiteDatabase) => {
+    up: async (_db: SQLiteDatabase) => {
       // Version 1 is already created by the split script
       // This migration is just for documentation
       console.log('User schema v1: Initial schema from split');
     },
   },
 
-  // Example future migrations:
-  // {
-  //   version: 2,
-  //   description: 'Add email field to users',
-  //   up: async (db: SQLiteDatabase) => {
-  //     await db.executeSql(`
-  //       ALTER TABLE users ADD COLUMN email TEXT;
-  //     `);
-  //   },
-  // },
-  //
-  // {
-  //   version: 3,
-  //   description: 'Add index on user_exercise_attempts',
-  //   up: async (db: SQLiteDatabase) => {
-  //     await db.executeSql(`
-  //       CREATE INDEX IF NOT EXISTS idx_attempts_user_exercise
-  //       ON user_exercise_attempts(user_id, exercise_id);
-  //     `);
-  //   },
-  // },
+  {
+    version: 2,
+    description:
+      'Add stable exercise_name identity to attempts for content-DB-update safety',
+    up: async (db: SQLiteDatabase) => {
+      await db.executeSql(
+        `ALTER TABLE user_exercise_attempts ADD COLUMN exercise_name TEXT`
+      );
+      await db.executeSql(`
+        UPDATE user_exercise_attempts
+        SET exercise_name = (
+          SELECT ei.exercise_name FROM content.exercises_info ei WHERE ei.id = user_exercise_attempts.exercise_id
+        )
+        WHERE exercise_name IS NULL
+      `);
+    },
+  },
+
+  {
+    version: 3,
+    description:
+      'Add indexes on user_exercise_attempts to speed up stats/failed-exercises queries',
+    up: async (db: SQLiteDatabase) => {
+      await db.executeSql(`
+        CREATE INDEX IF NOT EXISTS idx_attempts_user_exercise
+        ON user_exercise_attempts(user_id, exercise_id)
+      `);
+      await db.executeSql(`
+        CREATE INDEX IF NOT EXISTS idx_attempts_exercise_name
+        ON user_exercise_attempts(exercise_name)
+      `);
+    },
+  },
 ];
 
 /**

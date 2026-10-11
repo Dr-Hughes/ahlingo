@@ -228,7 +228,7 @@ export const recordExerciseAttempt = async (
   try {
     await executeSqlSingle(
       SQL_QUERIES.RECORD_EXERCISE_ATTEMPT,
-      [userId, exerciseId, isCorrect ? 1 : 0],
+      [userId, exerciseId, exerciseId, isCorrect ? 1 : 0],
       TIMEOUTS.QUERY_MEDIUM
     );
   } catch (error) {

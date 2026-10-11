@@ -4,11 +4,15 @@ import { renderWithProviders } from '../../test-utils';
 import StatsScreen from '../StatsScreen';
 import { mockTheme } from '../../test-utils/mocks';
 
-jest.mock('../../services/RefactoredDatabaseService', () => ({
+jest.mock('../../services/UserService', () => ({
   __esModule: true,
   getMostRecentUser: jest.fn(),
   getUserSettings: jest.fn(),
   getUserId: jest.fn(),
+}));
+
+jest.mock('../../services/StatsService', () => ({
+  __esModule: true,
   getUserStatsAndSummary: jest.fn(),
 }));
 
@@ -25,8 +29,10 @@ const {
   getMostRecentUser,
   getUserSettings,
   getUserId,
-  getUserStatsAndSummary,
-} = jest.requireMock('../../services/RefactoredDatabaseService');
+} = jest.requireMock('../../services/UserService');
+const { getUserStatsAndSummary } = jest.requireMock(
+  '../../services/StatsService'
+);
 
 describe('StatsScreen', () => {
   beforeEach(() => {

@@ -208,7 +208,7 @@ export class ModelService {
     apiKey?: string
   ): Promise<{ success: boolean; error?: string }> {
     try {
-      const models = await this.fetchAvailableModels(serverUrl, apiKey);
+      await this.fetchAvailableModels(serverUrl, apiKey);
       return { success: true };
     } catch (error) {
       const errorMessage =

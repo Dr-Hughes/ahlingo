@@ -6,7 +6,7 @@ import {
   StyleSheet,
   Text,
 } from 'react-native';
-import { colors, spacing, borderRadius, typography } from '../utils/theme';
+import { colors, spacing, typography } from '../utils/theme';
 
 interface ChatInputProps {
   onSendMessage: (message: string) => void;

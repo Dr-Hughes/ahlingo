@@ -28,8 +28,8 @@ module.exports = {
 
     // TypeScript specific rules
     '@typescript-eslint/no-unused-vars': ['warn', {
-      argsIgnorePattern: '^_|^navigation$|^index$',
-      varsIgnorePattern: '^_|^userLanguage$|^userDifficulty$|^topicName$|^userSettings$|^navigation$|^index$|^settings$|^getSingleRow$|^ScrollView$|^logDatabaseTables$|^getUserStatsByTopic$|^getUserProgressSummary$',
+      argsIgnorePattern: '^_',
+      varsIgnorePattern: '^_',
       ignoreRestSiblings: true
     }],
     '@typescript-eslint/explicit-function-return-type': 'off',

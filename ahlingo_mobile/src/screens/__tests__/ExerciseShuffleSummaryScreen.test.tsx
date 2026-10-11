@@ -4,6 +4,7 @@ import {
   renderSimple,
   createMockFunction,
 } from '../../test-utils/simple-render';
+import { ShuffleResult } from '../../types';
 
 // Mock the theme hook
 jest.mock('../../contexts/ThemeContext', () => ({
@@ -63,7 +64,10 @@ describe('ExerciseShuffleSummaryScreen', () => {
     goBack: createMockFunction(),
   };
 
-  const createMockRoute = (results: boolean[], exercises: any[] = []) => ({
+  const createMockRoute = (
+    results: ShuffleResult[],
+    exercises: any[] = []
+  ) => ({
     params: {
       results,
       exercises,
@@ -78,25 +82,36 @@ describe('ExerciseShuffleSummaryScreen', () => {
   });
 
   it('renders with perfect score', () => {
-    const route = createMockRoute([true, true, true, true, true]);
-    const { getByText, getAllByText } = renderSimple(
+    const route = createMockRoute([
+      'correct',
+      'correct',
+      'correct',
+      'correct',
+      'correct',
+    ]);
+    const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
         route={route as any}
       />
     );
 
-    // Check that we have multiple '5's (completed and total both show 5)
-    const fives = getAllByText('5');
-    expect(fives.length).toBe(2); // Both completed and total should be 5
-    expect(getByText('Completed')).toBeTruthy();
-    expect(getByText('Total')).toBeTruthy();
+    expect(getByText('5')).toBeTruthy(); // Correct count
+    expect(getByText('Correct')).toBeTruthy();
+    expect(getByText('Incorrect')).toBeTruthy();
+    expect(getByText('Skipped')).toBeTruthy();
     expect(getByText('100%')).toBeTruthy();
     expect(getByText('Excellent work! 🌟')).toBeTruthy();
   });
 
   it('renders with partial score', () => {
-    const route = createMockRoute([true, false, true, false, true]);
+    const route = createMockRoute([
+      'correct',
+      'incorrect',
+      'correct',
+      'incorrect',
+      'correct',
+    ]);
     const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -104,13 +119,20 @@ describe('ExerciseShuffleSummaryScreen', () => {
       />
     );
 
-    expect(getByText('3')).toBeTruthy(); // Completed count
+    expect(getByText('3')).toBeTruthy(); // Correct count
+    expect(getByText('2')).toBeTruthy(); // Incorrect count
     expect(getByText('60%')).toBeTruthy();
     expect(getByText('Great progress! 👏')).toBeTruthy();
   });
 
   it('renders with low score', () => {
-    const route = createMockRoute([true, false, false, false, false]);
+    const route = createMockRoute([
+      'correct',
+      'incorrect',
+      'incorrect',
+      'incorrect',
+      'incorrect',
+    ]);
     const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -118,13 +140,19 @@ describe('ExerciseShuffleSummaryScreen', () => {
       />
     );
 
-    expect(getByText('1')).toBeTruthy(); // Completed count
+    expect(getByText('1')).toBeTruthy(); // Correct count
     expect(getByText('20%')).toBeTruthy();
     expect(getByText('Keep practicing! 📚')).toBeTruthy();
   });
 
   it('renders with zero score', () => {
-    const route = createMockRoute([false, false, false, false, false]);
+    const route = createMockRoute([
+      'incorrect',
+      'incorrect',
+      'incorrect',
+      'incorrect',
+      'incorrect',
+    ]);
     const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -132,7 +160,7 @@ describe('ExerciseShuffleSummaryScreen', () => {
       />
     );
 
-    expect(getByText('0')).toBeTruthy(); // Completed count
+    expect(getByText('5')).toBeTruthy(); // Incorrect count
     expect(getByText('0%')).toBeTruthy();
     expect(getByText('Keep practicing! 📚')).toBeTruthy();
   });
@@ -146,15 +174,37 @@ describe('ExerciseShuffleSummaryScreen', () => {
       />
     );
 
-    // Both completed and total should be 0
+    // Correct, incorrect and skipped counts should all be 0
     const zeros = getAllByText('0');
-    expect(zeros.length).toBe(2);
+    expect(zeros.length).toBe(3);
     expect(getByText('0%')).toBeTruthy();
   });
 
+  it('distinguishes skipped exercises from wrong answers', () => {
+    const route = createMockRoute(['correct', 'skipped', 'incorrect']);
+    const { getByText, getAllByText } = renderSimple(
+      <ExerciseShuffleSummaryScreen
+        navigation={mockNavigation as any}
+        route={route as any}
+      />
+    );
+
+    expect(getByText('Skipped')).toBeTruthy();
+    expect(getByText('Correct')).toBeTruthy();
+    expect(getByText('Incorrect')).toBeTruthy();
+    // One correct, one incorrect, one skipped - each count is 1
+    expect(getAllByText('1').length).toBe(3);
+  });
+
   it('shows different encouragement messages based on score', () => {
-    // Test 85% score
-    const highRoute = createMockRoute([true, true, true, true, false]);
+    // Test 80% score
+    const highRoute = createMockRoute([
+      'correct',
+      'correct',
+      'correct',
+      'correct',
+      'incorrect',
+    ]);
     const { getByText: getHighText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -163,8 +213,14 @@ describe('ExerciseShuffleSummaryScreen', () => {
     );
     expect(getHighText('Excellent work! 🌟')).toBeTruthy();
 
-    // Test 65% score
-    const mediumRoute = createMockRoute([true, true, true, false, false]);
+    // Test 60% score
+    const mediumRoute = createMockRoute([
+      'correct',
+      'correct',
+      'correct',
+      'incorrect',
+      'incorrect',
+    ]);
     const { getByText: getMediumText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -173,8 +229,14 @@ describe('ExerciseShuffleSummaryScreen', () => {
     );
     expect(getMediumText('Great progress! 👏')).toBeTruthy();
 
-    // Test 45% score
-    const lowMediumRoute = createMockRoute([true, true, false, false, false]);
+    // Test 40% score
+    const lowMediumRoute = createMockRoute([
+      'correct',
+      'correct',
+      'incorrect',
+      'incorrect',
+      'incorrect',
+    ]);
     const { getByText: getLowMediumText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -185,22 +247,20 @@ describe('ExerciseShuffleSummaryScreen', () => {
   });
 
   it('handles single exercise result', () => {
-    const route = createMockRoute([true]);
-    const { getByText, getAllByText } = renderSimple(
+    const route = createMockRoute(['correct']);
+    const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
         route={route as any}
       />
     );
 
-    // Both completed and total should be 1
-    const ones = getAllByText('1');
-    expect(ones.length).toBe(2);
+    expect(getByText('1')).toBeTruthy(); // Correct count
     expect(getByText('100%')).toBeTruthy();
   });
 
   it('renders back to main menu button', () => {
-    const route = createMockRoute([true, false, true]);
+    const route = createMockRoute(['correct', 'incorrect', 'correct']);
     const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}
@@ -212,7 +272,7 @@ describe('ExerciseShuffleSummaryScreen', () => {
   });
 
   it('navigates to main menu when back button is pressed', () => {
-    const route = createMockRoute([true, false, true]);
+    const route = createMockRoute(['correct', 'incorrect', 'correct']);
     const { getByText } = renderSimple(
       <ExerciseShuffleSummaryScreen
         navigation={mockNavigation as any}

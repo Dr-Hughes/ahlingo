@@ -49,6 +49,60 @@ export class OpenAIService {
     'https://api.openai.com/v1/chat/completions';
   private static readonly REQUEST_TIMEOUT = 30000;
 
+  /**
+   * Validates and resolves the API URL to actually send requests (and the
+   * API key) to.
+   *
+   * The server URL comes from user settings, so before it's used to send
+   * the API key anywhere, it's checked to be a structurally valid http(s)
+   * URL -- this rejects malformed values and dangerous schemes (e.g.
+   * `javascript:`, `file:`, `data:`) that could otherwise cause the key to
+   * be sent somewhere unintended. This intentionally does not restrict
+   * *which* http(s) host can be used, since this app talks to arbitrary
+   * self-hosted local LLM servers.
+   */
+  private static resolveApiUrl(rawUrl?: string): string {
+    const trimmed = rawUrl?.trim();
+    if (!trimmed) {
+      return this.DEFAULT_API_URL;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(
+        'Invalid AI Server URL in settings. Please enter a valid http or https URL.'
+      );
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(
+        'AI Server URL in settings must use the http or https protocol.'
+      );
+    }
+
+    if (!parsed.hostname) {
+      throw new Error(
+        'Invalid AI Server URL in settings. Please enter a valid http or https URL.'
+      );
+    }
+
+    let apiUrl = trimmed;
+    // If the URL doesn't end with the chat completions endpoint, add it
+    if (
+      apiUrl !== this.DEFAULT_API_URL &&
+      !apiUrl.includes('/chat/completions')
+    ) {
+      // Remove trailing slash if present
+      apiUrl = apiUrl.replace(/\/$/, '');
+      // Add the OpenAI-compatible endpoint
+      apiUrl = `${apiUrl}/v1/chat/completions`;
+    }
+
+    return apiUrl;
+  }
+
   static generateSystemPrompt(language: string, difficulty: string): string {
     return `You are a language learning assistant. Always attempt to speak in ${language} at ${difficulty} level. Encourage the user to learn and practice in ${language}. Respond in English when specifically asked by the user. Keep sentences short`;
   }
@@ -82,18 +136,7 @@ export class OpenAIService {
     model: string = 'qwen/qwen3-4b'
   ): Promise<string> {
     try {
-      let apiUrl = settings.apiUrl || this.DEFAULT_API_URL;
-
-      // If the URL doesn't end with the chat completions endpoint, add it
-      if (
-        apiUrl !== this.DEFAULT_API_URL &&
-        !apiUrl.includes('/chat/completions')
-      ) {
-        // Remove trailing slash if present
-        apiUrl = apiUrl.replace(/\/$/, '');
-        // Add the OpenAI-compatible endpoint for Ollama
-        apiUrl = `${apiUrl}/v1/chat/completions`;
-      }
+      const apiUrl = this.resolveApiUrl(settings.apiUrl);
 
       // Log API connection details (without exposing the full API key)
       console.log('🔗 OpenAI API Connection Details:');
@@ -206,18 +249,7 @@ export class OpenAIService {
     const controller = new AbortController();
 
     try {
-      let apiUrl = settings.apiUrl || this.DEFAULT_API_URL;
-
-      // If the URL doesn't end with the chat completions endpoint, add it
-      if (
-        apiUrl !== this.DEFAULT_API_URL &&
-        !apiUrl.includes('/chat/completions')
-      ) {
-        // Remove trailing slash if present
-        apiUrl = apiUrl.replace(/\/$/, '');
-        // Add the OpenAI-compatible endpoint for Ollama
-        apiUrl = `${apiUrl}/v1/chat/completions`;
-      }
+      const apiUrl = this.resolveApiUrl(settings.apiUrl);
 
       // Log API connection details (without exposing the full API key)
       console.log('🔗 OpenAI API Streaming Connection Details:');
@@ -556,9 +588,13 @@ export class OpenAIService {
 
     if (settings.apiUrl) {
       try {
-        new URL(settings.apiUrl);
-      } catch {
-        return { isValid: false, error: 'Invalid API URL format' };
+        this.resolveApiUrl(settings.apiUrl);
+      } catch (error) {
+        return {
+          isValid: false,
+          error:
+            error instanceof Error ? error.message : 'Invalid API URL format',
+        };
       }
     }
 

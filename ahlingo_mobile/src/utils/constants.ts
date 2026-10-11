@@ -137,9 +137,20 @@ export const SQL_QUERIES = {
     'SELECT t.topic FROM content.exercises_info ei JOIN content.topics t ON ei.topic_id = t.id WHERE ei.id = ?',
 
   // Stats and progress queries
-  RECORD_EXERCISE_ATTEMPT:
-    'INSERT INTO user_exercise_attempts (user_id, exercise_id, is_correct, attempt_date) VALUES (?, ?, ?, datetime("now"))',
+  RECORD_EXERCISE_ATTEMPT: `
+    INSERT INTO user_exercise_attempts (user_id, exercise_id, exercise_name, is_correct, attempt_date)
+    SELECT ?, ?, (SELECT exercise_name FROM content.exercises_info WHERE id = ?), ?, datetime("now")
+  `,
 
+  // 11 positional `?` placeholders, in this exact order: 1 non-pairs-count
+  // language, 2 non-pairs-count difficulty, 3 pairs-count language, 4
+  // pairs-count difficulty, 5 attempts-join userId, 6 WHERE language, 7
+  // WHERE difficulty, 8 HAVING non-pairs-count language, 9 HAVING
+  // non-pairs-count difficulty, 10 HAVING pairs-count language, 11 HAVING
+  // pairs-count difficulty. react-native-sqlite-storage only supports
+  // positional binding (see StatsService.ts for the matching params array,
+  // commented position-by-position) - reorder a `?` here and that comment
+  // block must be updated to match, or stats silently break.
   GET_USER_STATS_BY_TOPIC: `
     SELECT
       t.topic,
@@ -175,7 +186,7 @@ export const SQL_QUERIES = {
     LEFT JOIN content.exercises_info ei ON t.id = ei.topic_id
     LEFT JOIN content.languages l ON ei.language_id = l.id
     LEFT JOIN content.difficulties d ON ei.difficulty_id = d.id
-    LEFT JOIN user_exercise_attempts uea ON ei.id = uea.exercise_id AND uea.user_id = ?
+    LEFT JOIN user_exercise_attempts uea ON ei.id = uea.exercise_id AND uea.user_id = ? AND (uea.exercise_name IS NULL OR uea.exercise_name = ei.exercise_name)
     WHERE l.language = ? AND d.difficulty_level = ?
     GROUP BY t.id, t.topic
     HAVING (
@@ -206,6 +217,13 @@ export const SQL_QUERIES = {
     ORDER BY t.topic
   `,
 
+  // 7 positional `?` placeholders, in this exact order: 1 non-pairs-count
+  // language, 2 non-pairs-count difficulty, 3 pairs-count language, 4
+  // pairs-count difficulty, 5 attempts-join userId, 6 WHERE language, 7
+  // WHERE difficulty. react-native-sqlite-storage only supports positional
+  // binding (see StatsService.ts for the matching params array, commented
+  // position-by-position) - reorder a `?` here and that comment block must
+  // be updated to match, or stats silently break.
   GET_USER_PROGRESS_SUMMARY: `
     SELECT
       COUNT(DISTINCT uea.exercise_id) as total_attempted,
@@ -236,7 +254,7 @@ export const SQL_QUERIES = {
     FROM content.exercises_info ei
     JOIN content.languages l ON ei.language_id = l.id
     JOIN content.difficulties d ON ei.difficulty_id = d.id
-    LEFT JOIN user_exercise_attempts uea ON ei.id = uea.exercise_id AND uea.user_id = ?
+    LEFT JOIN user_exercise_attempts uea ON ei.id = uea.exercise_id AND uea.user_id = ? AND (uea.exercise_name IS NULL OR uea.exercise_name = ei.exercise_name)
     WHERE l.language = ? AND d.difficulty_level = ?
   `,
 
@@ -247,11 +265,13 @@ export const SQL_QUERIES = {
       ei.exercise_type,
       t.topic,
       t.id as topic_id,
+      d.id as difficulty_id,
       d.difficulty_level,
+      l.id as language_id,
       l.language,
       MAX(uea.attempt_date) as last_failed_date
     FROM user_exercise_attempts uea
-    JOIN content.exercises_info ei ON uea.exercise_id = ei.id
+    JOIN content.exercises_info ei ON uea.exercise_id = ei.id AND (uea.exercise_name IS NULL OR uea.exercise_name = ei.exercise_name)
     JOIN content.topics t ON ei.topic_id = t.id
     JOIN content.difficulties d ON ei.difficulty_id = d.id
     JOIN content.languages l ON ei.language_id = l.id
@@ -262,7 +282,7 @@ export const SQL_QUERIES = {
         FROM user_exercise_attempts
         WHERE user_id = ? AND is_correct = 1
       )
-    GROUP BY ei.id, ei.exercise_name, ei.exercise_type, t.topic, t.id, d.difficulty_level, l.language
+    GROUP BY ei.id, ei.exercise_name, ei.exercise_type, t.topic, t.id, d.id, d.difficulty_level, l.id, l.language
     ORDER BY last_failed_date DESC
   `,
 

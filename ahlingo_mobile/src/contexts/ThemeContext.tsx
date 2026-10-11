@@ -5,20 +5,17 @@ import React, {
   useEffect,
   ReactNode,
 } from 'react';
-import {
-  setTheme as setGlobalTheme,
-  getCurrentTheme,
-  getTheme,
-  ThemeVariant,
-} from '../utils/theme';
+import { createTheme, ThemeVariant } from '../utils/theme';
 import {
   getUserSettings,
   getMostRecentUser,
   setUserSetting,
-} from '../services/RefactoredDatabaseService';
+} from '../services/UserService';
+
+const DEFAULT_THEME_VARIANT: ThemeVariant = 'frost';
 
 interface ThemeContextType {
-  theme: ReturnType<typeof getTheme>;
+  theme: ReturnType<typeof createTheme>;
   themeVariant: ThemeVariant;
   setTheme: (variant: ThemeVariant) => Promise<void>;
 }
@@ -31,9 +28,11 @@ interface ThemeProviderProps {
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [themeVariant, setThemeVariant] = useState<ThemeVariant>(
-    getCurrentTheme()
+    DEFAULT_THEME_VARIANT
   );
-  const [theme, setThemeState] = useState(getTheme());
+  const [theme, setThemeState] = useState(() =>
+    createTheme(DEFAULT_THEME_VARIANT)
+  );
 
   // Load saved theme on mount
   useEffect(() => {
@@ -48,8 +47,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
 
       if (savedTheme && ['frost', 'aurora', 'polar'].includes(savedTheme)) {
         setThemeVariant(savedTheme);
-        setGlobalTheme(savedTheme);
-        setThemeState(getTheme());
+        setThemeState(createTheme(savedTheme));
       }
     } catch (error) {
       console.error('Failed to load saved theme:', error);
@@ -58,12 +56,11 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
 
   const setTheme = async (variant: ThemeVariant) => {
     try {
-      // Update global theme
-      setGlobalTheme(variant);
-
-      // Update local state (triggers re-render)
+      // Update local state (triggers re-render) - this is the sole source
+      // of truth for the current theme; there is no module-level state to
+      // keep in sync.
       setThemeVariant(variant);
-      setThemeState(getTheme());
+      setThemeState(createTheme(variant));
 
       // Save to database
       const username = await getMostRecentUser();

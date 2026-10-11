@@ -5,7 +5,6 @@
  */
 
 import {
-  executeQuery,
   executeSqlSingle,
   rowsToArray,
   getSingleRow,

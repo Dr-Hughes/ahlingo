@@ -7,7 +7,7 @@ import {
 import MainMenuScreen from '../MainMenuScreen';
 import { mockTheme } from '../../test-utils/mocks';
 
-jest.mock('../../services/RefactoredDatabaseService', () => ({
+jest.mock('../../services/UserService', () => ({
   __esModule: true,
   getUserSettings: jest.fn(),
   getMostRecentUser: jest.fn(),
@@ -26,7 +26,7 @@ jest.mock('../../contexts/ThemeContext', () => ({
 const {
   getUserSettings: mockGetUserSettings,
   getMostRecentUser: mockGetMostRecentUser,
-} = jest.requireMock('../../services/RefactoredDatabaseService');
+} = jest.requireMock('../../services/UserService');
 
 describe('MainMenuScreen', () => {
   const navigation = createMockNavigationProp();

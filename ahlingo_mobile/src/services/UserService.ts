@@ -4,6 +4,19 @@ import {
   rowsToArray,
 } from '../utils/databaseUtils';
 import { SQL_QUERIES, TIMEOUTS } from '../utils/constants';
+import { SecureStorageService } from './SecureStorageService';
+
+const API_KEY_SETTING_NAME = 'api_key';
+
+/**
+ * Fallback/placeholder username used throughout the app. This app has a
+ * single local-profile model (no real multi-user auth), so this constant is
+ * the one canonical spelling of that default identity -- every call site
+ * that needs a "no user resolved yet" placeholder or the name of the
+ * auto-created default user should reference this constant rather than
+ * hardcoding the string.
+ */
+export const DEFAULT_USERNAME = 'default_user';
 
 const isTestEnv =
   typeof process !== 'undefined' &&
@@ -52,11 +65,11 @@ export const getMostRecentUser = async (): Promise<string> => {
     } else {
       // Create default user if none exists
       await createDefaultUser();
-      return 'default_user';
+      return DEFAULT_USERNAME;
     }
   } catch (error) {
     console.error('Failed to get most recent user:', error);
-    return 'default_user';
+    return DEFAULT_USERNAME;
   }
 };
 
@@ -67,7 +80,7 @@ const createDefaultUser = async (): Promise<void> => {
   try {
     await executeSqlSingle(
       SQL_QUERIES.CREATE_USER,
-      ['default_user'],
+      [DEFAULT_USERNAME],
       TIMEOUTS.QUERY_MEDIUM
     );
   } catch (error) {
@@ -173,10 +186,49 @@ export const getUserSettings = async (
       });
     }
 
+    await migrateApiKeyToSecureStorage(userId, settings);
+
     return settings;
   } catch (error) {
     console.error('Failed to get user settings:', error);
     return {};
+  }
+};
+
+/**
+ * One-time migration: the API key used to be stored in plaintext in the
+ * `user_settings` table. If a plaintext value is still present for this
+ * user, move it into the secure keychain and delete the plaintext row so it
+ * doesn't linger. This is idempotent -- once the row is deleted, this is a
+ * no-op on subsequent calls.
+ *
+ * After migration (or if there was nothing to migrate), `settings.api_key`
+ * is populated from the keychain so existing callers keep working
+ * transparently.
+ */
+const migrateApiKeyToSecureStorage = async (
+  userId: number,
+  settings: UserSettings
+): Promise<void> => {
+  try {
+    const plaintextApiKey = settings[API_KEY_SETTING_NAME];
+    if (plaintextApiKey && plaintextApiKey.trim() !== '') {
+      await SecureStorageService.setApiKey(plaintextApiKey);
+      await executeSqlSingle(
+        'DELETE FROM user_settings WHERE user_id = ? AND setting_name = ?',
+        [userId, API_KEY_SETTING_NAME],
+        TIMEOUTS.QUERY_MEDIUM
+      );
+    }
+
+    const secureApiKey = await SecureStorageService.getApiKey();
+    if (secureApiKey) {
+      settings[API_KEY_SETTING_NAME] = secureApiKey;
+    } else {
+      delete settings[API_KEY_SETTING_NAME];
+    }
+  } catch (error) {
+    console.error('Failed to migrate API key to secure storage:', error);
   }
 };
 
@@ -370,7 +422,7 @@ export const getUserContext = async (): Promise<{
       }
 
       return {
-        username: 'default_user',
+        username: DEFAULT_USERNAME,
         userId: null,
         settings: {
           language,
@@ -381,7 +433,7 @@ export const getUserContext = async (): Promise<{
       console.error('Failed to get database defaults:', dbError);
       // Last resort fallback
       return {
-        username: 'default_user',
+        username: DEFAULT_USERNAME,
         userId: null,
         settings: {
           language: 'English',
@@ -416,6 +468,9 @@ export const resetUserData = async (username: string): Promise<void> => {
       TIMEOUTS.QUERY_MEDIUM
     );
 
+    // Also clear the securely-stored API key so it doesn't linger after reset
+    await SecureStorageService.clearApiKey();
+
     console.log('✅ User data reset successfully for:', username);
   } catch (error) {
     console.error('Failed to reset user data:', error);
@@ -444,6 +499,9 @@ export const resetAppCompletely = async (): Promise<void> => {
 
     // Delete all users
     await executeSqlSingle('DELETE FROM users', [], TIMEOUTS.QUERY_MEDIUM);
+
+    // Also clear the securely-stored API key so it doesn't linger after reset
+    await SecureStorageService.clearApiKey();
 
     console.log('✅ App reset completely - all user data deleted');
   } catch (error) {

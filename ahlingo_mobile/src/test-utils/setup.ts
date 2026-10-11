@@ -3,7 +3,7 @@
 // Mock react-native modules
 jest.mock('react-native-sqlite-storage', () => {
   const mockDB = {
-    executeSql: jest.fn((query, params) =>
+    executeSql: jest.fn((_query, _params) =>
       Promise.resolve([{ rows: { length: 0, item: () => ({}) } }])
     ),
     close: jest.fn(() => Promise.resolve()),
@@ -57,6 +57,27 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'MaterialIcons');
 
+// Mock @notifee/react-native (used by NotificationService for daily
+// practice reminders) since the real native module isn't available in Jest.
+jest.mock('@notifee/react-native', () => ({
+  __esModule: true,
+  default: {
+    requestPermission: jest.fn(() =>
+      Promise.resolve({ authorizationStatus: 1 })
+    ),
+    createChannel: jest.fn(() => Promise.resolve('daily-practice-reminder')),
+    createTriggerNotification: jest.fn(() =>
+      Promise.resolve('daily-practice-reminder')
+    ),
+    cancelTriggerNotification: jest.fn(() => Promise.resolve()),
+    getTriggerNotificationIds: jest.fn(() => Promise.resolve([])),
+  },
+  AuthorizationStatus: { NOT_DETERMINED: -1, DENIED: 0, AUTHORIZED: 1, PROVISIONAL: 2 },
+  AndroidImportance: { NONE: 0, MIN: 1, LOW: 2, DEFAULT: 3, HIGH: 4 },
+  RepeatFrequency: { NONE: -1, HOURLY: 0, DAILY: 1, WEEKLY: 2 },
+  TriggerType: { TIMESTAMP: 0, INTERVAL: 1 },
+}));
+
 // Mock navigation-related modules for screen tests
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
@@ -102,9 +123,7 @@ jest.doMock('react-native/Libraries/Utilities/BackHandler', () => ({
 
 // Mock theme utilities
 jest.mock('../utils/theme', () => ({
-  setTheme: jest.fn(),
-  getCurrentTheme: jest.fn(() => 'light'),
-  getTheme: jest.fn(() => ({
+  createTheme: jest.fn(() => ({
     colors: {
       primary: '#007AFF',
       secondary: '#5856D6',
@@ -122,6 +141,7 @@ jest.mock('../utils/theme', () => ({
     },
     shadows: { base: {} },
   })),
+  getAvailableThemes: jest.fn(() => ['frost', 'aurora', 'polar']),
 }));
 
 // Mock Redux hooks
