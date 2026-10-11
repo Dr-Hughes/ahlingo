@@ -219,6 +219,7 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
           ]}
           onPress={handleContinue}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.continueButtonText}>{buttonText}</Text>
         </TouchableOpacity>

@@ -235,6 +235,7 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
             style={styles.backButton}
             onPress={() => navigation.navigate('MainMenu')}
             activeOpacity={0.8}
+            accessibilityRole="button"
           >
             <Text style={styles.backButtonText}>Back to Main Menu</Text>
           </TouchableOpacity>
@@ -267,6 +268,7 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
           style={styles.startButton}
           onPress={startShuffle}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.startButtonText}>Start Challenge</Text>
         </TouchableOpacity>

@@ -61,9 +61,14 @@ const ChatInput: React.FC<ChatInputProps> = ({
           editable={!isLoading && !isStreaming}
           onSubmitEditing={isStreaming ? undefined : handleSend}
           blurOnSubmit={false}
+          accessibilityLabel="Message input"
         />
         {isStreaming ? (
-          <TouchableOpacity style={styles.stopButton} onPress={handleStop}>
+          <TouchableOpacity
+            style={styles.stopButton}
+            onPress={handleStop}
+            accessibilityRole="button"
+          >
             <Text style={styles.stopButtonText}>Stop</Text>
           </TouchableOpacity>
         ) : (
@@ -74,6 +79,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
             ]}
             onPress={handleSend}
             disabled={!message.trim() || isLoading}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !message.trim() || isLoading }}
           >
             <Text
               style={[

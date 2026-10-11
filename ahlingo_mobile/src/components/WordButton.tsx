@@ -29,6 +29,9 @@ const WordButton: React.FC<WordButtonProps> = ({
       onPress={() => onPress(word, index)}
       disabled={disabled}
       testID="word-button"
+      accessibilityRole="button"
+      accessibilityLabel={word}
+      accessibilityState={{ selected: isSelected, disabled }}
     >
       <Text
         style={[

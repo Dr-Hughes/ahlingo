@@ -164,6 +164,8 @@ const StudyTopicSelectionScreen: React.FC<Props> = ({ navigation }) => {
       style={styles.topicCard}
       onPress={() => handleTopicPress(item)}
       activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.topic}, ${item.percentage}% complete, ${item.completedExercises}/${item.totalExercises} exercises`}
     >
       <View style={styles.topicHeader}>
         <Text style={styles.topicTitle}>{item.topic}</Text>

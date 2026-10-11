@@ -620,6 +620,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           <TouchableOpacity
             style={styles.setupStateButton}
             onPress={() => navigation.navigate('Settings')}
+            accessibilityRole="button"
           >
             <Text style={styles.setupStateButtonText}>Go to Settings</Text>
           </TouchableOpacity>
@@ -640,6 +641,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           <TouchableOpacity
             style={styles.conversationsButton}
             onPress={() => setShowConversations(true)}
+            accessibilityRole="button"
           >
             <Text style={styles.conversationsButtonText}>Conversations</Text>
           </TouchableOpacity>
@@ -654,6 +656,9 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
               <TouchableOpacity
                 style={styles.modelSelector}
                 onPress={() => setShowModelDropdown(!showModelDropdown)}
+                accessibilityRole="button"
+                accessibilityHint="Opens model list"
+                accessibilityState={{ expanded: showModelDropdown }}
               >
                 <Text style={styles.modelSelectorText}>{selectedModel}</Text>
                 <Text style={styles.dropdownArrow}>▼</Text>
@@ -663,6 +668,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           <TouchableOpacity
             style={styles.newChatButton}
             onPress={() => createNewChat()}
+            accessibilityRole="button"
           >
             <Text style={styles.newChatButtonText}>New</Text>
           </TouchableOpacity>
@@ -685,6 +691,8 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
                     handleModelChange(model.id);
                     setShowModelDropdown(false);
                   }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedModel === model.id }}
                 >
                   <View style={styles.modelOptionContent}>
                     <Text

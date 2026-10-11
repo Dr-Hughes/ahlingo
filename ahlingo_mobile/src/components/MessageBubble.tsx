@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 
 interface MessageBubbleProps {
@@ -29,6 +30,9 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
       onPress={handlePress}
       activeOpacity={onSpeak ? 0.7 : 1}
       disabled={!onSpeak}
+      {...(onSpeak
+        ? { accessibilityLabel: 'Speak message', accessibilityRole: 'button' as const }
+        : {})}
     >
       <View
         style={[
@@ -48,7 +52,14 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
           >
             {speaker}
           </Text>
-          {onSpeak && <Text style={styles.speakerIcon}>🔊</Text>}
+          {onSpeak && (
+            <Icon
+              name="volume-up"
+              size={14}
+              color={theme.colors.textSecondary}
+              style={styles.speakerIcon}
+            />
+          )}
         </View>
         <Text
           style={[

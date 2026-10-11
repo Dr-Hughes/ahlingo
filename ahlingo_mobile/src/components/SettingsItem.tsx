@@ -9,7 +9,9 @@ interface SettingsItemProps {
 const SettingsItem: React.FC<SettingsItemProps> = ({ title, children }) => {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.title} accessibilityRole="header">
+        {title}
+      </Text>
       <View style={styles.content}>{children}</View>
     </View>
   );

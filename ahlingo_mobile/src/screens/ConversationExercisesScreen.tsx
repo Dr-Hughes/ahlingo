@@ -8,6 +8,7 @@ import {
   Alert,
   TouchableOpacity,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
@@ -285,8 +286,16 @@ const ConversationExercisesScreen: React.FC<Props> = ({
           <TouchableOpacity
             style={styles.refreshButton}
             onPress={handleRefresh}
+            accessibilityRole="button"
           >
-            <Text style={styles.refreshButtonText}>🔄 New Exercise</Text>
+            <View style={styles.buttonContent}>
+              <Icon
+                name="refresh"
+                size={theme.typography.fontSizes.base}
+                color={theme.colors.background}
+              />
+              <Text style={styles.refreshButtonText}> New Exercise</Text>
+            </View>
           </TouchableOpacity>
         </View>
       )}
@@ -304,6 +313,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
             style={styles.skipButton}
             onPress={handleSkip}
             activeOpacity={0.7}
+            accessibilityRole="button"
           >
             <Text style={styles.skipButtonText}>Skip</Text>
           </TouchableOpacity>
@@ -332,63 +342,109 @@ const ConversationExercisesScreen: React.FC<Props> = ({
           style={styles.optionsContainer}
           showsVerticalScrollIndicator={false}
         >
-          {quizState.options.map((option, index) => (
-            <TouchableOpacity
-              key={index}
-              style={[
-                styles.optionButton,
-                quizState.selectedOption === index && styles.selectedOption,
-                quizState.hasAnswered &&
-                  option === quizState.correctAnswer &&
-                  styles.correctOption,
-                quizState.hasAnswered &&
-                  quizState.selectedOption === index &&
-                  option !== quizState.correctAnswer &&
-                  styles.incorrectOption,
-              ]}
-              onPress={() => handleOptionPress(index)}
-              disabled={quizState.hasAnswered}
-            >
-              <Text
+          {quizState.options.map((option, index) => {
+            const isSelected = quizState.selectedOption === index;
+            const isCorrectOption = option === quizState.correctAnswer;
+            const showCorrectIcon = quizState.hasAnswered && isCorrectOption;
+            const showIncorrectIcon =
+              quizState.hasAnswered && isSelected && !isCorrectOption;
+
+            return (
+              <TouchableOpacity
+                key={index}
                 style={[
-                  styles.optionText,
-                  quizState.selectedOption === index &&
-                    styles.selectedOptionText,
-                  quizState.hasAnswered &&
-                    option === quizState.correctAnswer &&
-                    styles.correctOptionText,
+                  styles.optionButton,
+                  isSelected && styles.selectedOption,
+                  showCorrectIcon && styles.correctOption,
+                  showIncorrectIcon && styles.incorrectOption,
                 ]}
+                onPress={() => handleOptionPress(index)}
+                disabled={quizState.hasAnswered}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: isSelected,
+                  disabled: quizState.hasAnswered,
+                }}
               >
-                {option}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <View style={styles.optionContent}>
+                  <Text
+                    style={[
+                      styles.optionText,
+                      isSelected && styles.selectedOptionText,
+                      showCorrectIcon && styles.correctOptionText,
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                  {showCorrectIcon && (
+                    <Icon
+                      name="check-circle"
+                      size={theme.typography.fontSizes.lg}
+                      color={theme.colors.success}
+                      style={styles.optionIcon}
+                    />
+                  )}
+                  {showIncorrectIcon && (
+                    <Icon
+                      name="cancel"
+                      size={theme.typography.fontSizes.lg}
+                      color={theme.colors.error}
+                      style={styles.optionIcon}
+                    />
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
 
         {/* Feedback */}
         {quizState.hasAnswered && (
           <View style={styles.feedbackContainer}>
-            <Text
-              style={[
-                styles.feedbackText,
-                quizState.isCorrect
-                  ? styles.correctFeedback
-                  : styles.incorrectFeedback,
-              ]}
-            >
-              {quizState.isCorrect ? '✅ Correct!' : '❌ Incorrect. Try again!'}
-            </Text>
+            <View style={styles.feedbackRow}>
+              <Icon
+                name={quizState.isCorrect ? 'check-circle' : 'cancel'}
+                size={theme.typography.fontSizes.xl}
+                color={
+                  quizState.isCorrect
+                    ? theme.colors.success
+                    : theme.colors.error
+                }
+              />
+              <Text
+                style={[
+                  styles.feedbackText,
+                  quizState.isCorrect
+                    ? styles.correctFeedback
+                    : styles.incorrectFeedback,
+                ]}
+              >
+                {quizState.isCorrect ? ' Correct!' : ' Incorrect. Try again!'}
+              </Text>
+            </View>
             <TouchableOpacity
               style={styles.nextButton}
               onPress={handleNextExercise}
+              accessibilityRole="button"
             >
-              <Text style={styles.nextButtonText}>
-                {shuffleContext
-                  ? quizState.isCorrect
-                    ? '✅ Perfect! Next Exercise'
-                    : '➡️ Next Exercise'
-                  : 'Next Exercise'}
-              </Text>
+              <View style={styles.buttonContent}>
+                {shuffleContext && (
+                  <Icon
+                    name={
+                      quizState.isCorrect ? 'check-circle' : 'arrow-forward'
+                    }
+                    size={theme.typography.fontSizes.lg}
+                    color={theme.colors.background}
+                  />
+                )}
+                <Text style={styles.nextButtonText}>
+                  {shuffleContext
+                    ? quizState.isCorrect
+                      ? ' Perfect! Next Exercise'
+                      : ' Next Exercise'
+                    : 'Next Exercise'}
+                </Text>
+              </View>
             </TouchableOpacity>
           </View>
         )}
@@ -397,6 +453,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
             <TouchableOpacity
               style={styles.nextButton}
               onPress={handleNextExercise}
+              accessibilityRole="button"
             >
               <Text style={styles.nextButtonText}>Next Exercise</Text>
             </TouchableOpacity>
@@ -443,6 +500,11 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       color: currentTheme.colors.background,
       fontSize: currentTheme.typography.fontSizes.base,
       fontWeight: currentTheme.typography.fontWeights.semibold,
+    },
+    buttonContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     shuffleHeader: {
       flexDirection: 'row',
@@ -517,7 +579,16 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       borderColor: currentTheme.colors.error,
       backgroundColor: currentTheme.colors.errorLight,
     },
+    optionContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    optionIcon: {
+      marginLeft: currentTheme.spacing.sm,
+    },
     optionText: {
+      flex: 1,
       fontSize: currentTheme.typography.fontSizes.lg,
       color: currentTheme.colors.text,
       lineHeight: 22,
@@ -534,11 +605,16 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       paddingVertical: currentTheme.spacing.md,
       alignItems: 'center',
     },
+    feedbackRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: currentTheme.spacing.base,
+    },
     feedbackText: {
       fontSize: currentTheme.typography.fontSizes.xl,
       fontWeight: currentTheme.typography.fontWeights.semibold,
       textAlign: 'center',
-      marginBottom: currentTheme.spacing.base,
     },
     correctFeedback: {
       color: currentTheme.colors.success,

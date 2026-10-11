@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Switch,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
 import { RootStackParamList } from '../types';
@@ -293,6 +294,7 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                   onValueChange={handleReminderToggle}
                   trackColor={{ false: '#767577', true: '#81b0ff' }}
                   thumbColor={reminderEnabled ? '#f5dd4b' : '#f4f3f4'}
+                  accessibilityLabel="Daily practice reminder"
                 />
               )}
             </View>
@@ -304,8 +306,10 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     style={styles.stepperButton}
                     onPress={() => adjustReminderHour(-1)}
                     testID="reminder-hour-down"
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease reminder hour"
                   >
-                    <Text style={styles.stepperButtonText}>−</Text>
+                    <Icon name="remove" size={18} color={theme.colors.surface} />
                   </TouchableOpacity>
                   <Text style={styles.timeValue}>
                     {String(reminderHour).padStart(2, '0')}
@@ -314,8 +318,10 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     style={styles.stepperButton}
                     onPress={() => adjustReminderHour(1)}
                     testID="reminder-hour-up"
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase reminder hour"
                   >
-                    <Text style={styles.stepperButtonText}>+</Text>
+                    <Icon name="add" size={18} color={theme.colors.surface} />
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.timeSeparator}>:</Text>
@@ -324,8 +330,10 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     style={styles.stepperButton}
                     onPress={() => adjustReminderMinute(-5)}
                     testID="reminder-minute-down"
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease reminder minute"
                   >
-                    <Text style={styles.stepperButtonText}>−</Text>
+                    <Icon name="remove" size={18} color={theme.colors.surface} />
                   </TouchableOpacity>
                   <Text style={styles.timeValue}>
                     {String(reminderMinute).padStart(2, '0')}
@@ -334,8 +342,10 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     style={styles.stepperButton}
                     onPress={() => adjustReminderMinute(5)}
                     testID="reminder-minute-up"
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase reminder minute"
                   >
-                    <Text style={styles.stepperButtonText}>+</Text>
+                    <Icon name="add" size={18} color={theme.colors.surface} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -354,6 +364,7 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               onPress={handleExportData}
               disabled={isExporting}
               testID="export-data-button"
+              accessibilityRole="button"
             >
               {isExporting ? (
                 <ActivityIndicator size="small" color={theme.colors.surface} />
@@ -374,6 +385,8 @@ const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               onPress={confirmReset}
               disabled={isResetting}
               testID="reset-button"
+              accessibilityRole="button"
+              accessibilityHint="Permanently deletes all your data"
             >
               {isResetting ? (
                 <ActivityIndicator size="small" color={theme.colors.surface} />

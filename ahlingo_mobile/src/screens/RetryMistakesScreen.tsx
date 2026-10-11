@@ -16,6 +16,7 @@ import {
 } from '../services/StatsService';
 import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 
 type RetryMistakesScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -113,15 +114,15 @@ const RetryMistakesScreen: React.FC<Props> = ({ navigation }) => {
   const getExerciseIcon = (exerciseType: string) => {
     switch (exerciseType) {
       case 'pairs':
-        return '🎯';
+        return 'track-changes';
       case 'conversation':
-        return '💬';
+        return 'chat';
       case 'translation':
-        return '📝';
+        return 'translate';
       case 'fill_in_blank':
-        return '✏️';
+        return 'edit';
       default:
-        return '❓';
+        return 'help-outline';
     }
   };
 
@@ -189,13 +190,22 @@ const RetryMistakesScreen: React.FC<Props> = ({ navigation }) => {
                     style={styles.exerciseCard}
                     onPress={() => handleRetryExercise(exercise)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Retry ${getExerciseTypeName(
+                      exercise.exercise_type
+                    )}: ${exercise.exercise_name}, ${exercise.language} ${
+                      exercise.difficulty_level
+                    }`}
                   >
                     <View style={styles.exerciseContent}>
                       <View style={styles.exerciseHeader}>
                         <View style={styles.exerciseInfo}>
-                          <Text style={styles.exerciseIcon}>
-                            {getExerciseIcon(exercise.exercise_type)}
-                          </Text>
+                          <Icon
+                            name={getExerciseIcon(exercise.exercise_type)}
+                            size={32}
+                            color={theme.colors.primary}
+                            style={styles.exerciseIcon}
+                          />
                           <View style={styles.exerciseDetails}>
                             <Text style={styles.exerciseType}>
                               {getExerciseTypeName(exercise.exercise_type)}

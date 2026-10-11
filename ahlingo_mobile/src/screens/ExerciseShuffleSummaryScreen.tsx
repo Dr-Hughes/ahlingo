@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp, useFocusEffect } from '@react-navigation/native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 
@@ -119,12 +120,12 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
         <Text style={styles.resultsTitle}>Challenge Results:</Text>
         {exercises.map((exercise, index) => {
           const itemResult = results[index];
-          const emoji =
+          const resultIconName =
             itemResult === 'correct'
-              ? '✅'
+              ? 'check-circle'
               : itemResult === 'skipped'
-                ? '⏭️'
-                : '❌';
+                ? 'skip-next'
+                : 'cancel';
           const resultColor =
             itemResult === 'correct'
               ? theme.colors.success
@@ -132,10 +133,21 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
                 ? theme.colors.warning
                 : theme.colors.error;
 
+          const resultStatusText =
+            itemResult === 'correct'
+              ? 'Correct'
+              : itemResult === 'skipped'
+                ? 'Skipped'
+                : 'Incorrect';
+
           return (
-            <View key={index} style={styles.resultItem}>
+            <View
+              key={index}
+              style={styles.resultItem}
+              accessibilityLabel={`Exercise ${index + 1}: ${resultStatusText}`}
+            >
               <View style={styles.resultIcon}>
-                <Text style={styles.resultEmoji}>{emoji}</Text>
+                <Icon name={resultIconName} size={24} color={resultColor} />
               </View>
               <View style={styles.resultDetails}>
                 <Text style={styles.resultTitle}>
@@ -144,11 +156,7 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
                 <Text style={styles.resultType}>{exercise.exerciseType}</Text>
               </View>
               <Text style={[styles.resultStatus, { color: resultColor }]}>
-                {itemResult === 'correct'
-                  ? 'Correct'
-                  : itemResult === 'skipped'
-                    ? 'Skipped'
-                    : 'Incorrect'}
+                {resultStatusText}
               </Text>
             </View>
           );
@@ -168,6 +176,7 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
             navigation.navigate('ExerciseShuffleStart', { exercises: [] })
           }
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.shuffleAgainButtonText}>Shuffle Again</Text>
         </TouchableOpacity>
@@ -176,6 +185,7 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
           style={styles.mainMenuButton}
           onPress={() => navigation.navigate('MainMenu')}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.mainMenuButtonText}>Back to Main Menu</Text>
         </TouchableOpacity>
@@ -264,9 +274,6 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     },
     resultIcon: {
       marginRight: currentTheme.spacing.base,
-    },
-    resultEmoji: {
-      fontSize: 24,
     },
     resultDetails: {
       flex: 1,

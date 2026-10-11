@@ -7,6 +7,7 @@ import {
   Alert,
   TouchableOpacity,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
@@ -288,8 +289,16 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
           <TouchableOpacity
             style={styles.refreshButton}
             onPress={handleRefresh}
+            accessibilityRole="button"
           >
-            <Text style={styles.refreshButtonText}>🔄 New Exercise</Text>
+            <View style={styles.buttonContent}>
+              <Icon
+                name="refresh"
+                size={theme.typography.fontSizes.base}
+                color={theme.colors.background}
+              />
+              <Text style={styles.refreshButtonText}> New Exercise</Text>
+            </View>
           </TouchableOpacity>
         </View>
       )}
@@ -307,6 +316,7 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
             style={styles.skipButton}
             onPress={handleSkip}
             activeOpacity={0.7}
+            accessibilityRole="button"
           >
             <Text style={styles.skipButtonText}>Skip</Text>
           </TouchableOpacity>
@@ -326,16 +336,25 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
       {/* Feedback */}
       {gameState.hasSubmitted && (
         <View style={styles.feedbackContainer}>
-          <Text
-            style={[
-              styles.feedbackText,
-              gameState.isCorrect
-                ? styles.correctFeedback
-                : styles.incorrectFeedback,
-            ]}
-          >
-            {gameState.isCorrect ? '✅ Correct!' : '❌ Incorrect. Try again!'}
-          </Text>
+          <View style={styles.feedbackRow}>
+            <Icon
+              name={gameState.isCorrect ? 'check-circle' : 'cancel'}
+              size={theme.typography.fontSizes.xl}
+              color={
+                gameState.isCorrect ? theme.colors.success : theme.colors.error
+              }
+            />
+            <Text
+              style={[
+                styles.feedbackText,
+                gameState.isCorrect
+                  ? styles.correctFeedback
+                  : styles.incorrectFeedback,
+              ]}
+            >
+              {gameState.isCorrect ? ' Correct!' : ' Incorrect. Try again!'}
+            </Text>
+          </View>
 
           {/* Show the complete correct sentence */}
           <View style={styles.correctSentenceContainer}>
@@ -364,14 +383,24 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
           <TouchableOpacity
             style={styles.nextButton}
             onPress={handleNextExercise}
+            accessibilityRole="button"
           >
-            <Text style={styles.nextButtonText}>
-              {shuffleContext
-                ? gameState.isCorrect
-                  ? '✅ Perfect! Next Exercise'
-                  : '➡️ Next Exercise'
-                : 'Next Exercise'}
-            </Text>
+            <View style={styles.buttonContent}>
+              {shuffleContext && (
+                <Icon
+                  name={gameState.isCorrect ? 'check-circle' : 'arrow-forward'}
+                  size={theme.typography.fontSizes.lg}
+                  color={theme.colors.background}
+                />
+              )}
+              <Text style={styles.nextButtonText}>
+                {shuffleContext
+                  ? gameState.isCorrect
+                    ? ' Perfect! Next Exercise'
+                    : ' Next Exercise'
+                  : 'Next Exercise'}
+              </Text>
+            </View>
           </TouchableOpacity>
         </View>
       )}
@@ -401,6 +430,7 @@ const FillInTheBlankScreen: React.FC<Props> = ({ route, navigation }) => {
           ]}
           onPress={handleSubmit}
           disabled={!gameState.selectedWord || gameState.hasSubmitted}
+          accessibilityRole="button"
         >
           <Text
             style={[
@@ -453,6 +483,11 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       color: currentTheme.colors.background,
       fontSize: currentTheme.typography.fontSizes.base,
       fontWeight: currentTheme.typography.fontWeights.semibold,
+    },
+    buttonContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     shuffleHeader: {
       flexDirection: 'row',
@@ -514,11 +549,16 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       marginBottom: currentTheme.spacing.base,
       alignItems: 'center',
     },
+    feedbackRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: currentTheme.spacing.base,
+    },
     feedbackText: {
       fontSize: currentTheme.typography.fontSizes.xl,
       fontWeight: currentTheme.typography.fontWeights.semibold,
       textAlign: 'center',
-      marginBottom: currentTheme.spacing.base,
     },
     correctFeedback: {
       color: currentTheme.colors.success,

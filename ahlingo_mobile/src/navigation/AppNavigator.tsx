@@ -19,7 +19,11 @@ interface MainMenuBackButtonProps {
 const MainMenuBackButton: React.FC<MainMenuBackButtonProps> = ({
   navigation,
 }) => (
-  <HeaderIconButton onPress={() => navigation.navigate('MainMenu')} icon="←" />
+  <HeaderIconButton
+    onPress={() => navigation.navigate('MainMenu')}
+    icon="arrow-back"
+    accessibilityLabel="Go back to main menu"
+  />
 );
 
 interface CustomHeaderProps {

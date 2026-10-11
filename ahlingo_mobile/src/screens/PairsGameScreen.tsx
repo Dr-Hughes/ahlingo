@@ -8,6 +8,7 @@ import {
   Alert,
   TouchableOpacity,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
@@ -364,8 +365,16 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
           <TouchableOpacity
             style={styles.refreshButton}
             onPress={handleRefresh}
+            accessibilityRole="button"
           >
-            <Text style={styles.refreshButtonText}>🔄 New Exercise</Text>
+            <View style={styles.buttonContent}>
+              <Icon
+                name="refresh"
+                size={theme.typography.fontSizes.base}
+                color={theme.colors.background}
+              />
+              <Text style={styles.refreshButtonText}> New Exercise</Text>
+            </View>
           </TouchableOpacity>
         </View>
       )}
@@ -383,6 +392,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
             style={styles.skipButton}
             onPress={handleSkip}
             activeOpacity={0.7}
+            accessibilityRole="button"
           >
             <Text style={styles.skipButtonText}>Skip</Text>
           </TouchableOpacity>
@@ -448,11 +458,23 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
       {gameState.showCompletionMessage && (
         <View style={styles.completionOverlay}>
           <View style={styles.completionMessage}>
-            <Text style={styles.completionTitle}>
-              {gameState.incorrectCount === 0
-                ? '🎉 Perfect!'
-                : '✅ Exercise Complete!'}
-            </Text>
+            {gameState.incorrectCount === 0 ? (
+              <Text style={styles.completionTitle}>🎉 Perfect!</Text>
+            ) : (
+              <View style={styles.completionTitleRow}>
+                <Icon
+                  name="check-circle"
+                  size={theme.typography.fontSizes['2xl']}
+                  color={theme.colors.text}
+                />
+                <Text
+                  style={[styles.completionTitle, styles.completionTitleInRow]}
+                >
+                  {' '}
+                  Exercise Complete!
+                </Text>
+              </View>
+            )}
             <Text style={styles.completionText}>
               {gameState.incorrectCount === 0
                 ? 'All pairs matched with no mistakes!'
@@ -469,14 +491,28 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
                 },
               ]}
               onPress={handleContinue}
+              accessibilityRole="button"
             >
-              <Text style={styles.continueButtonText}>
-                {shuffleContext
-                  ? gameState.incorrectCount === 0
-                    ? '✅ Perfect! Next Exercise'
-                    : '➡️ Next Exercise'
-                  : 'Next Exercise'}
-              </Text>
+              <View style={styles.buttonContent}>
+                {shuffleContext && (
+                  <Icon
+                    name={
+                      gameState.incorrectCount === 0
+                        ? 'check-circle'
+                        : 'arrow-forward'
+                    }
+                    size={theme.typography.fontSizes.lg}
+                    color={theme.colors.surface}
+                  />
+                )}
+                <Text style={styles.continueButtonText}>
+                  {shuffleContext
+                    ? gameState.incorrectCount === 0
+                      ? ' Perfect! Next Exercise'
+                      : ' Next Exercise'
+                    : 'Next Exercise'}
+                </Text>
+              </View>
             </TouchableOpacity>
           </View>
         </View>
@@ -521,6 +557,11 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       color: currentTheme.colors.background,
       fontSize: currentTheme.typography.fontSizes.base,
       fontWeight: currentTheme.typography.fontWeights.semibold,
+    },
+    buttonContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     shuffleHeader: {
       flexDirection: 'row',
@@ -593,12 +634,21 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       maxWidth: '80%',
       ...currentTheme.shadows.lg,
     },
+    completionTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: currentTheme.spacing.lg,
+    },
     completionTitle: {
       fontSize: currentTheme.typography.fontSizes['2xl'],
       fontWeight: currentTheme.typography.fontWeights.bold,
       color: currentTheme.colors.text,
       marginBottom: currentTheme.spacing.lg,
       textAlign: 'center',
+    },
+    completionTitleInRow: {
+      marginBottom: 0,
     },
     completionText: {
       fontSize: currentTheme.typography.fontSizes.lg,

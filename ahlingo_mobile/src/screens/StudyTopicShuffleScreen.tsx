@@ -161,6 +161,7 @@ const StudyTopicShuffleScreen: React.FC<Props> = ({ navigation, route }) => {
           style={styles.startButton}
           onPress={startStudySession}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.startButtonText}>Start Study Session</Text>
         </TouchableOpacity>
@@ -169,6 +170,7 @@ const StudyTopicShuffleScreen: React.FC<Props> = ({ navigation, route }) => {
           style={styles.backButton}
           onPress={() => navigation.goBack()}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.backButtonText}>Choose Different Topic</Text>
         </TouchableOpacity>

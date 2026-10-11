@@ -72,6 +72,7 @@ const LocalModelsSection: React.FC<LocalModelsSectionProps> = ({
             }
             trackColor={{ false: '#767577', true: '#81b0ff' }}
             thumbColor={enableLocalModels ? '#f5dd4b' : '#f4f3f4'}
+            accessibilityLabel="Enable Local Models"
           />
         </View>
         <Text style={styles.helpText}>
@@ -91,6 +92,7 @@ const LocalModelsSection: React.FC<LocalModelsSectionProps> = ({
                 }
                 trackColor={{ false: '#767577', true: '#81b0ff' }}
                 thumbColor={preferLocalModels ? '#f5dd4b' : '#f4f3f4'}
+                accessibilityLabel="Prefer Local Over Remote"
               />
             </View>
             <Text style={styles.helpText}>
@@ -140,6 +142,7 @@ const LocalModelsSection: React.FC<LocalModelsSectionProps> = ({
                           <TouchableOpacity
                             style={[styles.actionButton, styles.deleteButton]}
                             onPress={() => deleteModel(item.id)}
+                            accessibilityRole="button"
                           >
                             <Text style={styles.deleteButtonText}>Delete</Text>
                           </TouchableOpacity>
@@ -148,6 +151,7 @@ const LocalModelsSection: React.FC<LocalModelsSectionProps> = ({
                             style={[styles.actionButton, styles.downloadButton]}
                             onPress={() => downloadModel(item.id)}
                             disabled={isDownloading}
+                            accessibilityRole="button"
                           >
                             <Text style={styles.downloadButtonText}>
                               {isDownloading ? 'Downloading...' : 'Download'}

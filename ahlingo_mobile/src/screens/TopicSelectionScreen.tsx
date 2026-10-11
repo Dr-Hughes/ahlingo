@@ -209,6 +209,7 @@ const TopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
           autoCorrect={false}
           clearButtonMode="while-editing"
           testID="topic-search-input"
+          accessibilityLabel="Search topics"
         />
       </View>
 
