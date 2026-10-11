@@ -1,4 +1,5 @@
 import { ChatMessage } from './ChatService';
+import { logger } from '../utils/logger';
 
 export interface OpenAIMessage {
   role: 'system' | 'user' | 'assistant';
@@ -138,15 +139,12 @@ export class OpenAIService {
     try {
       const apiUrl = this.resolveApiUrl(settings.apiUrl);
 
-      // Log API connection details (without exposing the full API key)
-      console.log('🔗 OpenAI API Connection Details:');
-      console.log('  URL:', apiUrl);
-      console.log('  Model:', model);
-      console.log(
-        '  API Key:',
-        settings.apiKey ? `${settings.apiKey.substring(0, 10)}...` : 'NOT SET'
-      );
-      console.log('  Messages count:', messages.length);
+      // Log API connection details (without exposing the API key)
+      logger.log('🔗 OpenAI API Connection Details:');
+      logger.log('  URL:', apiUrl);
+      logger.log('  Model:', model);
+      logger.log('  API Key:', settings.apiKey ? 'SET' : 'NOT SET');
+      logger.log('  Messages count:', messages.length);
 
       const requestBody: OpenAICompletionRequest = {
         model,
@@ -251,15 +249,12 @@ export class OpenAIService {
     try {
       const apiUrl = this.resolveApiUrl(settings.apiUrl);
 
-      // Log API connection details (without exposing the full API key)
-      console.log('🔗 OpenAI API Streaming Connection Details:');
-      console.log('  URL:', apiUrl);
-      console.log('  Model:', model);
-      console.log(
-        '  API Key:',
-        settings.apiKey ? `${settings.apiKey.substring(0, 10)}...` : 'NOT SET'
-      );
-      console.log('  Messages count:', messages.length);
+      // Log API connection details (without exposing the API key)
+      logger.log('🔗 OpenAI API Streaming Connection Details:');
+      logger.log('  URL:', apiUrl);
+      logger.log('  Model:', model);
+      logger.log('  API Key:', settings.apiKey ? 'SET' : 'NOT SET');
+      logger.log('  Messages count:', messages.length);
 
       const requestBody: OpenAICompletionRequest = {
         model,
@@ -301,7 +296,7 @@ export class OpenAIService {
         );
       }
 
-      console.log('✅ Received response:', {
+      logger.log('✅ Received response:', {
         status: response.status,
         headers: Object.fromEntries(response.headers.entries()),
         hasBody: !!response.body,
@@ -309,7 +304,7 @@ export class OpenAIService {
 
       // React Native's fetch doesn't support ReadableStream, use XMLHttpRequest for streaming
       if (!response.body) {
-        console.log(
+        logger.log(
           '📱 Using XMLHttpRequest for React Native streaming compatibility'
         );
 
@@ -322,7 +317,7 @@ export class OpenAIService {
           // Set up abort controller integration
           const abortHandler = () => {
             xhr.abort();
-            console.log('🛑 XMLHttpRequest aborted');
+            logger.log('🛑 XMLHttpRequest aborted');
           };
 
           controller.signal.addEventListener('abort', abortHandler);
@@ -352,7 +347,7 @@ export class OpenAIService {
               const newChunk = newText.slice(buffer.length);
 
               if (newChunk) {
-                console.log('📥 XHR chunk received:', newChunk.length, 'chars');
+                logger.log('📥 XHR chunk received:', newChunk.length, 'chars');
                 buffer = newText;
 
                 // Process complete lines
@@ -363,7 +358,7 @@ export class OpenAIService {
                     const data = line.slice(6).trim();
 
                     if (data === '[DONE]') {
-                      console.log('✅ Stream finished with [DONE]');
+                      logger.log('✅ Stream finished with [DONE]');
                       if (!isCompleted) {
                         isCompleted = true;
                         callbacks.onComplete(fullContent);
@@ -380,7 +375,7 @@ export class OpenAIService {
 
                     try {
                       const parsed = JSON.parse(data);
-                      console.log('📦 Received streaming data:', parsed);
+                      logger.log('📦 Received streaming data:', parsed);
 
                       const delta = parsed.choices?.[0]?.delta;
                       if (delta?.content) {
@@ -391,7 +386,7 @@ export class OpenAIService {
 
                       const finishReason = parsed.choices?.[0]?.finish_reason;
                       if (finishReason) {
-                        console.log(
+                        logger.log(
                           '✅ Stream finished with reason:',
                           finishReason
                         );
@@ -431,7 +426,7 @@ export class OpenAIService {
               }
 
               if (xhr.readyState === XMLHttpRequest.DONE) {
-                console.log(
+                logger.log(
                   '✅ XHR completed, final content length:',
                   fullContent.length
                 );
@@ -469,7 +464,7 @@ export class OpenAIService {
       }
 
       // Fallback for environments that support ReadableStream (shouldn't reach here in React Native)
-      console.log('📡 Using ReadableStream (likely not React Native)');
+      logger.log('📡 Using ReadableStream (likely not React Native)');
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let fullContent = '';
@@ -480,7 +475,7 @@ export class OpenAIService {
           const { done, value } = await reader.read();
 
           if (done) {
-            console.log(
+            logger.log(
               '✅ Stream completed, final content length:',
               fullContent.length
             );

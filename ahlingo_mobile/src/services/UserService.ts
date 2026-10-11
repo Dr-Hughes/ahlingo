@@ -5,6 +5,7 @@ import {
 } from '../utils/databaseUtils';
 import { SQL_QUERIES, TIMEOUTS } from '../utils/constants';
 import { SecureStorageService } from './SecureStorageService';
+import { logger } from '../utils/logger';
 
 const API_KEY_SETTING_NAME = 'api_key';
 
@@ -105,7 +106,7 @@ export const getUserId = async (username: string): Promise<number | null> => {
 
     // User doesn't exist, create them
     if (!isTestEnv) {
-      console.log('User not found, creating user:', username);
+      logger.log('User not found, creating user:', username);
     }
     await executeSqlSingle(
       SQL_QUERIES.CREATE_USER,
@@ -471,7 +472,7 @@ export const resetUserData = async (username: string): Promise<void> => {
     // Also clear the securely-stored API key so it doesn't linger after reset
     await SecureStorageService.clearApiKey();
 
-    console.log('✅ User data reset successfully for:', username);
+    logger.log('✅ User data reset successfully for:', username);
   } catch (error) {
     console.error('Failed to reset user data:', error);
     throw error;
@@ -503,7 +504,7 @@ export const resetAppCompletely = async (): Promise<void> => {
     // Also clear the securely-stored API key so it doesn't linger after reset
     await SecureStorageService.clearApiKey();
 
-    console.log('✅ App reset completely - all user data deleted');
+    logger.log('✅ App reset completely - all user data deleted');
   } catch (error) {
     console.error('Failed to reset app completely:', error);
     throw error;

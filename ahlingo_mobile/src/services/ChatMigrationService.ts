@@ -5,6 +5,7 @@
  */
 
 import { executeQuery } from '../utils/databaseUtils';
+import { logger } from '../utils/logger';
 
 /**
  * Migration function to add chat_name column if it doesn't exist
@@ -12,7 +13,7 @@ import { executeQuery } from '../utils/databaseUtils';
 export const migrateChatNameColumn = async (): Promise<void> => {
   return executeQuery(async db => {
     try {
-      console.log('🔄 Checking chat_name column migration...');
+      logger.log('🔄 Checking chat_name column migration...');
 
       // Check if chat_name column exists in chat_details table
       const columnResults = await db.executeSql(
@@ -32,7 +33,7 @@ export const migrateChatNameColumn = async (): Promise<void> => {
       }
 
       if (!hasNameColumn) {
-        console.log('📝 Adding chat_name column to chat_details table...');
+        logger.log('📝 Adding chat_name column to chat_details table...');
 
         // Add the chat_name column with default value
         await db.executeSql(
@@ -44,11 +45,11 @@ export const migrateChatNameColumn = async (): Promise<void> => {
           'UPDATE chat_details SET chat_name = "Unnamed chat" WHERE chat_name IS NULL OR chat_name = ""'
         );
 
-        console.log(
+        logger.log(
           '✅ Successfully added chat_name column and set default names'
         );
       } else {
-        console.log('✅ chat_name column already exists');
+        logger.log('✅ chat_name column already exists');
       }
     } catch (error) {
       console.error('❌ Failed to migrate chat_name column:', error);

@@ -38,6 +38,7 @@ import {
 } from '../services/OpenAIService';
 import { ModelService, ModelInfo } from '../services/ModelService';
 import { getUserSettings } from '../services/UserService';
+import { logger } from '../utils/logger';
 import { useTheme } from '../contexts/ThemeContext';
 import LocalLlamaService from '../services/LocalLlamaService';
 
@@ -100,7 +101,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
   const createNewChat = useCallback(
     async (suppressAlerts = false): Promise<ChatDetail | null> => {
-      console.log('🆕 Creating new chat...');
+      logger.log('🆕 Creating new chat...');
       try {
         if (!userId) {
           if (!suppressAlerts) {
@@ -121,7 +122,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
         const model = selectedModel;
 
-        console.log('📝 Creating chat with:', {
+        logger.log('📝 Creating chat with:', {
           userId,
           language,
           difficulty,
@@ -129,17 +130,17 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         });
 
         const chatId = await createChat(userId, language, difficulty, model);
-        console.log('🆔 Created chat with ID:', chatId);
+        logger.log('🆔 Created chat with ID:', chatId);
 
         if (chatId) {
           const newChat = await getChatById(chatId);
-          console.log('💬 Retrieved new chat:', newChat);
+          logger.log('💬 Retrieved new chat:', newChat);
 
           if (newChat) {
             setCurrentChat(newChat);
             setMessages([]);
             await loadUserChats();
-            console.log('✅ New chat set successfully');
+            logger.log('✅ New chat set successfully');
             return newChat;
           }
         }
@@ -170,7 +171,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   }, []);
 
   const initializeChat = useCallback(async () => {
-    console.log('🔄 Initializing chat...');
+    logger.log('🔄 Initializing chat...');
     setIsInitializing(true);
     try {
       const userId = await loadUserChats();
@@ -195,7 +196,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       const userSettings = await getUserSettings(username);
       const includeLocal = userSettings.enable_local_models === 'true' || false;
 
-      console.log('🔍 Loading available models...', {
+      logger.log('🔍 Loading available models...', {
         serverUrl: userSettings.server_url,
         includeLocal,
       });
@@ -284,7 +285,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         setSelectedModel(prev => prev || modelId);
       }
 
-      console.log('✅ Loaded models:', models);
+      logger.log('✅ Loaded models:', models);
     } catch (error) {
       console.error('Failed to load models:', error);
       // Show alert for critical errors
@@ -342,27 +343,27 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   ]);
 
   const sendMessage = async (content: string) => {
-    console.log('📤 ChatbotScreen sendMessage called with:', content);
+    logger.log('📤 ChatbotScreen sendMessage called with:', content);
 
     let activeChat = currentChat;
     if (!activeChat) {
-      console.log('🔄 No current chat, creating new chat...');
+      logger.log('🔄 No current chat, creating new chat...');
       const newChat = await createNewChat();
       if (!newChat) {
-        console.log('❌ Failed to create new chat');
+        logger.log('❌ Failed to create new chat');
         return;
       }
       activeChat = newChat;
     }
 
-    console.log('📋 Current chat state:', `Chat ID: ${activeChat.id}`);
+    logger.log('📋 Current chat state:', `Chat ID: ${activeChat.id}`);
 
     const chatId = activeChat.id;
     const chatLanguage = activeChat.language;
     const chatDifficulty = activeChat.difficulty;
     const modelId = activeChat.model;
 
-    console.log('⏳ Setting loading state...');
+    logger.log('⏳ Setting loading state...');
     setIsLoading(true);
 
     try {
@@ -373,7 +374,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       const userSettings = await getUserSettings(username);
       const isLocalModel = ModelService.isLocalModel(modelId);
 
-      console.log('📋 Model routing info:', {
+      logger.log('📋 Model routing info:', {
         modelId,
         isLocalModel,
         username,
@@ -383,15 +384,15 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       setIsStreaming(true);
       setStreamingContent('');
 
-      console.log('🌊 Starting streaming response...');
+      logger.log('🌊 Starting streaming response...');
 
       const commonCallbacks = {
         onContent: (chunk: string) => {
-          console.log('📝 Streaming chunk:', chunk);
+          logger.log('📝 Streaming chunk:', chunk);
           setStreamingContent(prev => prev + chunk);
         },
         onComplete: async (fullContent: string) => {
-          console.log(
+          logger.log(
             '✅ Streaming completed. Full content length:',
             fullContent.length
           );
@@ -420,7 +421,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       };
 
       if (isLocalModel) {
-        console.log('🏠 Using local model:', modelId);
+        logger.log('🏠 Using local model:', modelId);
 
         try {
           const localModelId = ModelService.extractLocalModelId(modelId);
@@ -429,7 +430,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
             !LocalLlamaService.isReady() ||
             LocalLlamaService.getCurrentModel() !== localModelId
           ) {
-            console.log('🔧 Initializing local model...');
+            logger.log('🔧 Initializing local model...');
             setIsLoading(true);
             setIsStreaming(false);
             await LocalLlamaService.initializeModel(localModelId);
@@ -458,7 +459,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           );
         }
       } else {
-        console.log('🌐 Using remote model:', modelId);
+        logger.log('🌐 Using remote model:', modelId);
 
         const apiSettings: APISettings = {
           apiKey: userSettings.api_key || '',
@@ -506,7 +507,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const stopGeneration = () => {
-    console.log('🛑 Stopping generation...');
+    logger.log('🛑 Stopping generation...');
 
     // Stop remote model generation
     if (streamController) {
@@ -522,12 +523,12 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleModelChange = async (newModel: string) => {
     try {
-      console.log('🔄 Changing model to:', newModel);
+      logger.log('🔄 Changing model to:', newModel);
 
       // Check if it's a local model and if it's downloaded
       if (ModelService.isLocalModel(newModel)) {
         const localModelId = ModelService.extractLocalModelId(newModel);
-        console.log('🏠 Local model detected:', {
+        logger.log('🏠 Local model detected:', {
           originalModelId: newModel,
           extractedLocalModelId: localModelId,
         });
@@ -535,13 +536,13 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         const isDownloaded = await LocalLlamaService.isModelDownloaded(
           localModelId
         );
-        console.log('📋 Download status check result:', {
+        logger.log('📋 Download status check result:', {
           localModelId,
           isDownloaded,
         });
 
         if (!isDownloaded) {
-          console.log('❌ Model not downloaded, showing alert');
+          logger.log('❌ Model not downloaded, showing alert');
           Alert.alert(
             'Model Not Downloaded',
             'This local model is not downloaded yet. Please download it from Settings first.',
@@ -555,7 +556,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           );
           return;
         } else {
-          console.log('✅ Model is downloaded, proceeding with selection');
+          logger.log('✅ Model is downloaded, proceeding with selection');
         }
       }
 
@@ -563,7 +564,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
       if (currentChat) {
         await updateChatModel(currentChat.id, newModel);
-        console.log('✅ Updated chat model to:', newModel);
+        logger.log('✅ Updated chat model to:', newModel);
 
         // Update the current chat object
         setCurrentChat(prev => (prev ? { ...prev, model: newModel } : null));

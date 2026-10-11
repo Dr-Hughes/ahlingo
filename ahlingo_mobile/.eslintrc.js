@@ -40,7 +40,7 @@ module.exports = {
     }],
 
     // General code quality
-    'no-console': ['warn', { allow: ['warn', 'error', 'log'] }], // Allow console logs for mobile debugging
+    'no-console': ['warn', { allow: ['warn', 'error', 'log', 'debug'] }], // Allow console logs for mobile debugging
     'no-debugger': 'error',
     'prefer-const': 'error',
     'no-var': 'error',

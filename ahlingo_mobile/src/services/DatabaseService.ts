@@ -3,6 +3,7 @@ import {
   rowsToArray,
 } from '../utils/databaseUtils';
 import { SQL_QUERIES, TIMEOUTS } from '../utils/constants';
+import { logger } from '../utils/logger';
 import { Language, Topic, Difficulty } from '../types';
 import { reportDbError } from './dbErrorReporter';
 
@@ -15,7 +16,7 @@ import { reportDbError } from './dbErrorReporter';
  */
 export const logDatabaseTables = async (): Promise<void> => {
   try {
-    console.log('🔄 Querying database tables...');
+    logger.log('🔄 Querying database tables...');
 
     // Query all table names
     const results = await executeSqlSingle(
@@ -25,17 +26,17 @@ export const logDatabaseTables = async (): Promise<void> => {
     );
 
     if (!results || !results.rows) {
-      console.log('No results returned');
+      logger.log('No results returned');
       return;
     }
 
     const tables = results.rows;
-    console.log(`\n📊 Found ${tables.length} tables:\n`);
+    logger.log(`\n📊 Found ${tables.length} tables:\n`);
 
     // Log each table name
     for (let i = 0; i < tables.length; i++) {
       const tableName = tables.item(i).name;
-      console.log(`  📋 ${tableName}`);
+      logger.log(`  📋 ${tableName}`);
 
       // Get row count for each table
       try {
@@ -45,7 +46,7 @@ export const logDatabaseTables = async (): Promise<void> => {
           TIMEOUTS.QUERY_SHORT
         );
         const count = countResult.rows.item(0).count;
-        console.log(`     Rows: ${count}`);
+        logger.log(`     Rows: ${count}`);
       } catch (error) {
         console.error(
           `     Error counting rows:`,
@@ -64,11 +65,11 @@ export const logDatabaseTables = async (): Promise<void> => {
 
         if (columnResults && columnResults.rows) {
           const columns = columnResults.rows;
-          console.log(`     Columns:`);
+          logger.log(`     Columns:`);
 
           for (let j = 0; j < columns.length; j++) {
             const col = columns.item(j);
-            console.log(`       - ${col.name} (${col.type})`);
+            logger.log(`       - ${col.name} (${col.type})`);
           }
         }
       } catch (colError) {
@@ -79,7 +80,7 @@ export const logDatabaseTables = async (): Promise<void> => {
         reportDbError(`logDatabaseTables:getColumns:${tableName}`, colError);
       }
 
-      console.log(''); // Empty line for readability
+      logger.log(''); // Empty line for readability
     }
   } catch (error) {
     console.error('❌ Database Error:', error);

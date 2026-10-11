@@ -11,6 +11,7 @@ import {
 } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 import SkeletonLoader from '../components/SkeletonLoader';
+import { logger } from '../utils/logger';
 
 type StatsScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -57,7 +58,7 @@ const StatsScreen: React.FC<Props> = () => {
   const loadUserStats = useCallback(async () => {
     // Prevent multiple concurrent requests
     if (isLoadingRef.current) {
-      console.log(
+      logger.log(
         'Stats loading already in progress, skipping duplicate request'
       );
       return;

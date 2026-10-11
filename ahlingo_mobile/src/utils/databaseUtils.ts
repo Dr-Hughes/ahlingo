@@ -9,6 +9,7 @@ import RNFS from 'react-native-fs';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DATABASE_CONFIG, TIMEOUTS } from './constants';
+import { logger } from './logger';
 import {
   migrateUserSchema,
   initializeUserSchema,
@@ -121,10 +122,10 @@ export const safeCloseDatabase = async (
         testErrorMsg.includes('database is closed') ||
         testErrorMsg.includes('invalid connection')
       ) {
-        console.log('ℹ️ Database already closed, no cleanup needed');
+        logger.log('ℹ️ Database already closed, no cleanup needed');
         return;
       } else {
-        console.log(
+        logger.log(
           '⚠️ Database test query failed, but attempting cleanup anyway:',
           testErrorMsg
         );
@@ -143,10 +144,10 @@ export const safeCloseDatabase = async (
         db.executeSql('DETACH DATABASE content'),
         TIMEOUTS.QUERY_SHORT
       );
-      console.log('✅ Content database detached');
+      logger.log('✅ Content database detached');
     } catch (detachError) {
       // Detach might fail if already detached or if database is closing
-      console.log('ℹ️ Content database detach info:', detachError);
+      logger.log('ℹ️ Content database detach info:', detachError);
     }
 
     // Check if we're in a transaction by querying SQLite's internal state
@@ -174,19 +175,19 @@ export const safeCloseDatabase = async (
       }
     } catch (pragmaError) {
       // Database might be closed or corrupted
-      console.log('Database state check failed, attempting direct close');
+      logger.log('Database state check failed, attempting direct close');
     }
 
     // If we detected an active transaction, try to clean it up
     if (inTransaction) {
-      console.log('🔄 Active transaction detected, attempting cleanup...');
+      logger.log('🔄 Active transaction detected, attempting cleanup...');
 
       // Try multiple rollback attempts with increasing delays
       const maxAttempts = 3;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
           await withTimeout(db.executeSql('ROLLBACK'), TIMEOUTS.QUERY_SHORT);
-          console.log(`✅ Transaction rolled back on attempt ${attempt}`);
+          logger.log(`✅ Transaction rolled back on attempt ${attempt}`);
           break;
         } catch (rollbackError) {
           const errorMsg =
@@ -196,17 +197,17 @@ export const safeCloseDatabase = async (
 
           if (errorMsg.includes('no transaction is active')) {
             // Transaction was already completed
-            console.log('✅ No active transaction found');
+            logger.log('✅ No active transaction found');
             break;
           }
 
           if (attempt === maxAttempts) {
-            console.log(
+            logger.log(
               `⚠️ Could not rollback transaction after ${maxAttempts} attempts:`,
               errorMsg
             );
           } else {
-            console.log(`🔄 Rollback attempt ${attempt} failed, retrying...`);
+            logger.log(`🔄 Rollback attempt ${attempt} failed, retrying...`);
             // Wait longer between attempts
             await new Promise(resolve => setTimeout(resolve, 200 * attempt));
           }
@@ -219,7 +220,7 @@ export const safeCloseDatabase = async (
 
     // Now try to close the database with timeout
     await withTimeout(db.close(), TIMEOUTS.CONNECTION);
-    console.log('✅ Database closed safely');
+    logger.log('✅ Database closed safely');
   } catch (closeError) {
     const errorMsg =
       closeError instanceof Error ? closeError.message : String(closeError);
@@ -234,7 +235,7 @@ export const safeCloseDatabase = async (
       errorMsg.includes('database is not open') ||
       errorMsg.includes('cannot close: database is not open')
     ) {
-      console.log('ℹ️ Database close info:', errorMsg);
+      logger.log('ℹ️ Database close info:', errorMsg);
     } else {
       console.error('❌ Unexpected error during database close:', errorMsg);
     }
@@ -265,13 +266,13 @@ const copyDatabaseFromBundle = async (
         const exists = await RNFS.exists(bundlePath);
         if (exists) {
           await RNFS.copyFile(bundlePath, destinationPath);
-          console.log(`✅ ${dbName} copied from ${bundlePath} (iOS)`);
+          logger.log(`✅ ${dbName} copied from ${bundlePath} (iOS)`);
           copied = true;
           break;
         }
       } catch (error) {
         lastError = error as Error;
-        console.log(`  ⚠️ Could not copy from ${bundlePath}`);
+        logger.log(`  ⚠️ Could not copy from ${bundlePath}`);
       }
     }
 
@@ -284,13 +285,13 @@ const copyDatabaseFromBundle = async (
     }
   } else {
     // Android - try multiple asset paths
-    console.log(`Android: Attempting to copy ${dbName}...`);
-    console.log('Looking for:', assetPath);
-    console.log('Target path:', destinationPath);
+    logger.log(`Android: Attempting to copy ${dbName}...`);
+    logger.log('Looking for:', assetPath);
+    logger.log('Target path:', destinationPath);
 
     try {
       await RNFS.copyFileAssets(assetPath, destinationPath);
-      console.log(`✅ ${dbName} copied from ${assetPath} (Android)`);
+      logger.log(`✅ ${dbName} copied from ${assetPath} (Android)`);
     } catch (androidError) {
       console.error(
         `Android copy failed with ${assetPath} path:`,
@@ -307,9 +308,9 @@ const copyDatabaseFromBundle = async (
       let copied = false;
       for (const altPath of alternatives) {
         try {
-          console.log('Trying alternative path:', altPath);
+          logger.log('Trying alternative path:', altPath);
           await RNFS.copyFileAssets(altPath, destinationPath);
-          console.log(`✅ ${dbName} copied from ${altPath} (Android)`);
+          logger.log(`✅ ${dbName} copied from ${altPath} (Android)`);
           copied = true;
           break;
         } catch (altError) {
@@ -335,14 +336,14 @@ const migrateLegacyDatabase = async (
   contentDbPath: string,
   userDbPath: string
 ): Promise<void> => {
-  console.log('🔄 Migrating from legacy single-database architecture...');
+  logger.log('🔄 Migrating from legacy single-database architecture...');
 
   // Check if split script has already been run
   const contentExists = await RNFS.exists(contentDbPath);
   const userExists = await RNFS.exists(userDbPath);
 
   if (contentExists && userExists) {
-    console.log('✅ Split databases already exist, removing legacy database');
+    logger.log('✅ Split databases already exist, removing legacy database');
     await RNFS.unlink(legacyDbPath);
     return;
   }
@@ -388,7 +389,7 @@ export const restoreContentDbFromBackup = async (
       return false;
     }
     await RNFS.copyFile(backupPath, contentDbPath);
-    console.log('✅ Content database restored from backup');
+    logger.log('✅ Content database restored from backup');
     return true;
   } catch (restoreError) {
     console.error(
@@ -433,7 +434,7 @@ export const ensureDatabaseCopied = async (): Promise<{
       : 0;
     const bundledContentVersion = DATABASE_CONFIG.CONTENT_DB.VERSION;
 
-    console.log(
+    logger.log(
       `Content DB version check - Installed: ${installedContentVersion}, Bundled: ${bundledContentVersion}`
     );
 
@@ -442,7 +443,7 @@ export const ensureDatabaseCopied = async (): Promise<{
       !contentExists || installedContentVersion < bundledContentVersion;
 
     if (needsContentUpdate) {
-      console.log(
+      logger.log(
         `🔄 Updating content database to v${bundledContentVersion}...`
       );
 
@@ -473,7 +474,7 @@ export const ensureDatabaseCopied = async (): Promise<{
 
       // Verify file integrity of the temp copy before swapping it in.
       const stats = await RNFS.stat(tempContentDbPath);
-      console.log('New content database file size:', stats.size, 'bytes');
+      logger.log('New content database file size:', stats.size, 'bytes');
       if (stats.size === 0) {
         // Bad copy - clean up the temp file and leave contentDbPath untouched.
         try {
@@ -494,7 +495,7 @@ export const ensureDatabaseCopied = async (): Promise<{
           const backupPath = `${contentDbPath}.backup`;
           try {
             await RNFS.copyFile(contentDbPath, backupPath);
-            console.log('✅ Old content database backed up');
+            logger.log('✅ Old content database backed up');
           } catch (backupError) {
             console.warn(
               '⚠️ Failed to backup old content database:',
@@ -522,7 +523,7 @@ export const ensureDatabaseCopied = async (): Promise<{
           await RNFS.unlink(tempContentDbPath);
         }
 
-        console.log('✅ Old content database replaced with new version');
+        logger.log('✅ Old content database replaced with new version');
       } catch (swapError) {
         console.error('❌ Failed to swap in new content database:', swapError);
         throw swapError;
@@ -533,10 +534,10 @@ export const ensureDatabaseCopied = async (): Promise<{
         CONTENT_VERSION_KEY,
         bundledContentVersion.toString()
       );
-      console.log(`✅ Content database updated to v${bundledContentVersion}`);
+      logger.log(`✅ Content database updated to v${bundledContentVersion}`);
       contentUpdated = true;
     } else {
-      console.log(
+      logger.log(
         `✅ Content database is up to date (v${installedContentVersion})`
       );
     }
@@ -545,7 +546,7 @@ export const ensureDatabaseCopied = async (): Promise<{
     const userExists = await RNFS.exists(userDbPath);
 
     if (!userExists) {
-      console.log('🔧 User database not found, checking for template...');
+      logger.log('🔧 User database not found, checking for template...');
 
       // Try to copy from template (created by split script)
       const templatePath = `${RNFS.MainBundlePath}/userdata_template.db`;
@@ -559,21 +560,21 @@ export const ensureDatabaseCopied = async (): Promise<{
             'databases/userdata_template.db',
             userDbPath
           );
-          console.log('✅ User database copied from template');
+          logger.log('✅ User database copied from template');
         } catch (templateError) {
-          console.log(
+          logger.log(
             '⚠️ Template not found, will initialize user schema manually'
           );
         }
       }
     } else {
-      console.log('✅ User database exists');
+      logger.log('✅ User database exists');
     }
 
     // Verify user database file
     if (await RNFS.exists(userDbPath)) {
       const userStats = await RNFS.stat(userDbPath);
-      console.log('User database file size:', userStats.size, 'bytes');
+      logger.log('User database file size:', userStats.size, 'bytes');
     }
 
     return { contentUpdated };
@@ -596,7 +597,7 @@ const attachContentDatabase = async (db: SQLiteDatabase): Promise<void> => {
 
   // Attach content database
   await db.executeSql(`ATTACH DATABASE '${contentDbPath}' AS content`);
-  console.log('✅ Content database attached');
+  logger.log('✅ Content database attached');
 
   // Verify attachment
   const [result] = await db.executeSql(
@@ -610,7 +611,7 @@ const attachContentDatabase = async (db: SQLiteDatabase): Promise<void> => {
   // Get and log content version
   try {
     const contentVersion = await getContentDbVersion(db);
-    console.log(`📚 Content database version: ${contentVersion}`);
+    logger.log(`📚 Content database version: ${contentVersion}`);
   } catch (versionError) {
     console.warn('⚠️ Could not read content version:', versionError);
   }
@@ -635,7 +636,7 @@ export const repairOrphanedExerciseAttempts = async (
       AND exercise_id NOT IN (SELECT id FROM content.exercises_info)
       AND EXISTS (SELECT 1 FROM content.exercises_info WHERE exercise_name = user_exercise_attempts.exercise_name)
   `);
-  console.log('✅ Orphaned exercise attempts repair pass complete');
+  logger.log('✅ Orphaned exercise attempts repair pass complete');
 };
 
 /**
@@ -663,7 +664,7 @@ export const initializeDatabase = async (): Promise<void> => {
 
   initializationPromise = (async () => {
     try {
-      console.log('🔄 Initializing two-database architecture...');
+      logger.log('🔄 Initializing two-database architecture...');
 
       // Ensure both databases are copied and up to date
       const { contentUpdated } = await ensureDatabaseCopied();
@@ -694,7 +695,7 @@ export const initializeDatabase = async (): Promise<void> => {
         TIMEOUTS.CONNECTION
       );
 
-      console.log(
+      logger.log(
         '✅ User database opened from:',
         Platform.OS === 'ios' ? 'Documents directory' : userDbPath
       );
@@ -702,12 +703,12 @@ export const initializeDatabase = async (): Promise<void> => {
       // Wait for database to be ready and test connection
       await new Promise(resolve => setTimeout(resolve, 100));
       await globalDb.executeSql('SELECT 1');
-      console.log('✅ User database connection verified');
+      logger.log('✅ User database connection verified');
 
       // Check if user schema needs initialization
       const needsInit = await needsUserSchemaInitialization(globalDb);
       if (needsInit) {
-        console.log('🔧 Initializing user schema for the first time...');
+        logger.log('🔧 Initializing user schema for the first time...');
         await initializeUserSchema(globalDb);
       }
 
@@ -725,7 +726,7 @@ export const initializeDatabase = async (): Promise<void> => {
         if (restored) {
           try {
             await attachContentDatabase(globalDb);
-            console.log(
+            logger.log(
               '✅ Content database recovered from backup and attached'
             );
           } catch (retryError) {
@@ -757,7 +758,7 @@ export const initializeDatabase = async (): Promise<void> => {
       // Run user schema migrations
       await migrateUserSchema(globalDb);
 
-      console.log('✅ Two-database architecture initialized successfully');
+      logger.log('✅ Two-database architecture initialized successfully');
       isInitialized = true;
     } catch (error) {
       console.error('❌ Database initialization failed:', error);

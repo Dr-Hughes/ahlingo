@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import Tts, { AndroidOptions } from 'react-native-tts';
+import { logger } from '../utils/logger';
 
 export interface TTSOptions {
   rate?: number;
@@ -155,8 +156,8 @@ class TTSService {
       this.availableVoices = voices as Voice[];
 
       if (!this.hasLoggedVoices) {
-        console.log('=== TTS Voices Available ===');
-        console.log(`Total voices: ${voices.length}`);
+        logger.log('=== TTS Voices Available ===');
+        logger.log(`Total voices: ${voices.length}`);
 
         if (Platform.OS === 'android') {
           const highQuality = this.availableVoices.filter(
@@ -165,7 +166,7 @@ class TTSService {
               !v.notInstalled &&
               (v.quality ?? 0) >= ANDROID_MIN_QUALITY
           );
-          console.log(`High-quality offline voices: ${highQuality.length}`);
+          logger.log(`High-quality offline voices: ${highQuality.length}`);
         }
 
         this.hasLoggedVoices = true;
@@ -211,7 +212,7 @@ class TTSService {
 
       // Only use the preferred voice if it's installed and available offline
       if (voice && !voice.notInstalled && !voice.networkConnectionRequired) {
-        console.log(
+        logger.log(
           `Using user-preferred voice for ${languageCode}: ${voice.name}`
         );
         this.voiceCache[languageCode] = preferredVoiceId;
@@ -245,7 +246,7 @@ class TTSService {
     for (const voiceId of preferredVoices) {
       const voice = this.availableVoices.find(v => v.id === voiceId);
       if (voice) {
-        console.log(`Selected iOS voice: ${voice.name} (${voiceId})`);
+        logger.log(`Selected iOS voice: ${voice.name} (${voiceId})`);
         this.voiceCache[languageCode] = voiceId;
         return voiceId;
       }
@@ -290,7 +291,7 @@ class TTSService {
 
       if (fallbackVoices.length > 0) {
         const fallback = fallbackVoices[0];
-        console.log(
+        logger.log(
           `Using fallback Android voice: ${fallback.name} (quality: ${
             fallback.quality ?? 'unknown'
           })`
@@ -307,7 +308,7 @@ class TTSService {
     suitableVoices.sort((a, b) => (b.quality ?? 0) - (a.quality ?? 0));
 
     const bestVoice = suitableVoices[0];
-    console.log(
+    logger.log(
       `Selected Android voice: ${bestVoice.name} (quality: ${bestVoice.quality})`
     );
     this.voiceCache[languageCode] = bestVoice.id;

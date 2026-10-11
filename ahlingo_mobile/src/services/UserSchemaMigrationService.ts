@@ -8,6 +8,7 @@
  */
 
 import { SQLiteDatabase } from 'react-native-sqlite-storage';
+import { logger } from '../utils/logger';
 
 export interface Migration {
   version: number;
@@ -26,7 +27,7 @@ export const USER_SCHEMA_MIGRATIONS: Migration[] = [
     up: async (_db: SQLiteDatabase) => {
       // Version 1 is already created by the split script
       // This migration is just for documentation
-      console.log('User schema v1: Initial schema from split');
+      logger.log('User schema v1: Initial schema from split');
     },
   },
 
@@ -105,23 +106,23 @@ async function setUserSchemaVersion(
 export async function migrateUserSchema(db: SQLiteDatabase): Promise<void> {
   const currentVersion = await getUserSchemaVersion(db);
 
-  console.log(`📊 Current user schema version: ${currentVersion}`);
+  logger.log(`📊 Current user schema version: ${currentVersion}`);
 
   const pendingMigrations = USER_SCHEMA_MIGRATIONS.filter(
     m => m.version > currentVersion
   );
 
   if (pendingMigrations.length === 0) {
-    console.log('✅ User schema is up to date');
+    logger.log('✅ User schema is up to date');
     return;
   }
 
-  console.log(
+  logger.log(
     `🔄 Applying ${pendingMigrations.length} user schema migrations...`
   );
 
   for (const migration of pendingMigrations) {
-    console.log(
+    logger.log(
       `  ⬆️  Applying migration ${migration.version}: ${migration.description}`
     );
 
@@ -131,7 +132,7 @@ export async function migrateUserSchema(db: SQLiteDatabase): Promise<void> {
         await setUserSchemaVersion(tx as any, migration.version);
       });
 
-      console.log(`  ✅ Migration ${migration.version} applied successfully`);
+      logger.log(`  ✅ Migration ${migration.version} applied successfully`);
     } catch (error) {
       console.error(`  ❌ Migration ${migration.version} failed:`, error);
       throw new Error(
@@ -140,7 +141,7 @@ export async function migrateUserSchema(db: SQLiteDatabase): Promise<void> {
     }
   }
 
-  console.log('✅ All user schema migrations applied successfully');
+  logger.log('✅ All user schema migrations applied successfully');
 }
 
 /**
@@ -154,7 +155,7 @@ export async function rollbackUserSchema(
   const currentVersion = await getUserSchemaVersion(db);
 
   if (targetVersion >= currentVersion) {
-    console.log('No rollback needed');
+    logger.log('No rollback needed');
     return;
   }
 
@@ -191,7 +192,7 @@ export async function needsUserSchemaInitialization(
  * This creates all user tables from scratch
  */
 export async function initializeUserSchema(db: SQLiteDatabase): Promise<void> {
-  console.log('🔧 Initializing user database schema...');
+  logger.log('🔧 Initializing user database schema...');
 
   await db.transaction(async tx => {
     // Create schema version table
@@ -268,5 +269,5 @@ export async function initializeUserSchema(db: SQLiteDatabase): Promise<void> {
     );
   });
 
-  console.log('✅ User database schema initialized');
+  logger.log('✅ User database schema initialized');
 }
