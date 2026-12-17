@@ -69,7 +69,9 @@ def load_items(
     """Stored exercises of ``exercise_type`` as validator items, grouped per unit
     {(language, level, topic): [item]}; each item carries ``_id`` and ``_meta``."""
     if exercise_type not in SUPPORTED:
-        raise ValueError(f"unsupported exercise type {exercise_type!r}; choose from {SUPPORTED}")
+        raise ValueError(
+            f"unsupported exercise type {exercise_type!r}; choose from {SUPPORTED}"
+        )
     old_factory, conn.row_factory = conn.row_factory, sqlite3.Row
     try:
         return _load(conn, exercise_type, languages, levels, topics)
@@ -109,13 +111,22 @@ def _load(conn, exercise_type, languages, levels, topics) -> Dict[tuple, List[Di
 
 def _detail(conn, exercise_type: str, ex_id: int) -> Optional[Dict]:
     if exercise_type == "fill_in_blank":
-        row = conn.execute("SELECT * FROM fill_in_blank_exercises WHERE exercise_id=?", (ex_id,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM fill_in_blank_exercises WHERE exercise_id=?", (ex_id,)
+        ).fetchone()
         if row is None:
             return None
         return {
-            k: row[k] for k in (
-                "sentence", "correct_answer", "incorrect_1", "incorrect_2", "translation",
-                "explanation", "why_wrong_1", "why_wrong_2",
+            k: row[k]
+            for k in (
+                "sentence",
+                "correct_answer",
+                "incorrect_1",
+                "incorrect_2",
+                "translation",
+                "explanation",
+                "why_wrong_1",
+                "why_wrong_2",
             )
         }
     if exercise_type == "translations":
@@ -131,10 +142,14 @@ def _detail(conn, exercise_type: str, ex_id: int) -> Optional[Dict]:
     ).fetchall()
     if not turns:
         return None
-    summ = conn.execute("SELECT summary FROM conversation_summaries WHERE exercise_id=?", (ex_id,)).fetchone()
+    summ = conn.execute(
+        "SELECT summary FROM conversation_summaries WHERE exercise_id=?", (ex_id,)
+    ).fetchone()
     return {
         "summary": summ[0] if summ else "",
-        "turns": [{"speaker": t[0], "message": t[1], "english": t[2] or ""} for t in turns],
+        "turns": [
+            {"speaker": t[0], "message": t[1], "english": t[2] or ""} for t in turns
+        ],
     }
 
 
@@ -160,29 +175,42 @@ def revalidate(
         language, level, topic = key
         t0 = time.time()
         verdicts = validate_batch(
-            client, exercise_type, language, level, topic,
+            client,
+            exercise_type,
+            language,
+            level,
+            topic,
             [{k: v for k, v in it.items() if not k.startswith("_")} for it in items],
-            threshold=threshold, require_unambiguous=require_unambiguous,
-            thinking=thinking, batch_size=batch_size, max_tokens=max_tokens,
+            threshold=threshold,
+            require_unambiguous=require_unambiguous,
+            thinking=thinking,
+            batch_size=batch_size,
+            max_tokens=max_tokens,
         )
         out = []
         for it, v in zip(items, verdicts):
-            out.append({
-                "exercise_id": it["_id"],
-                "language": language,
-                "level": level,
-                "topic": topic,
-                **it["_meta"],
-                "status": "error" if v.error else ("pass" if v.passed else "reject"),
-                "score": v.score,
-                "issues": v.issues,
-                "item": {k: val for k, val in it.items() if not k.startswith("_")},
-            })
+            out.append(
+                {
+                    "exercise_id": it["_id"],
+                    "language": language,
+                    "level": level,
+                    "topic": topic,
+                    **it["_meta"],
+                    "status": (
+                        "error" if v.error else ("pass" if v.passed else "reject")
+                    ),
+                    "score": v.score,
+                    "issues": v.issues,
+                    "item": {k: val for k, val in it.items() if not k.startswith("_")},
+                }
+            )
         c = Counter(r["status"] for r in out)
         with lock:
             results.extend(out)
-            log(f"  {language}/{level}/{topic}: {len(out)} checked, {c['reject']} rejected, "
-                f"{c['error']} errors ({time.time() - t0:.0f}s)")
+            log(
+                f"  {language}/{level}/{topic}: {len(out)} checked, {c['reject']} rejected, "
+                f"{c['error']} errors ({time.time() - t0:.0f}s)"
+            )
 
     with ThreadPoolExecutor(max(1, concurrency)) as pool:
         futs = [pool.submit(one, k, v) for k, v in sorted(units.items())]
@@ -196,7 +224,9 @@ def revalidate(
 def exercise_id_tables(conn: sqlite3.Connection) -> List[str]:
     """Every table (other than exercises_info) with an ``exercise_id`` column."""
     out = []
-    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
+    for (name,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+    ):
         if name == "exercises_info":
             continue
         cols = {r[1] for r in conn.execute(f'PRAGMA table_info("{name}")')}
@@ -219,12 +249,17 @@ def apply_results(conn: sqlite3.Connection, results: Sequence[Dict]) -> Dict[str
             chunk = reject[start : start + 500]
             marks = ",".join("?" * len(chunk))
             for t in tables:
-                cur = conn.execute(f'DELETE FROM "{t}" WHERE exercise_id IN ({marks})', chunk)
+                cur = conn.execute(
+                    f'DELETE FROM "{t}" WHERE exercise_id IN ({marks})', chunk
+                )
                 counts[t] = counts.get(t, 0) + cur.rowcount
-            cur = conn.execute(f"DELETE FROM exercises_info WHERE id IN ({marks})", chunk)
+            cur = conn.execute(
+                f"DELETE FROM exercises_info WHERE id IN ({marks})", chunk
+            )
             counts["exercises_info"] = counts.get("exercises_info", 0) + cur.rowcount
         conn.executemany(
-            "UPDATE exercises_info SET quality_score=?, has_been_validated=1 WHERE id=?", passed
+            "UPDATE exercises_info SET quality_score=?, has_been_validated=1 WHERE id=?",
+            passed,
         )
         counts["scores_updated"] = len(passed)
         conn.execute("COMMIT")
@@ -245,27 +280,60 @@ def summarize(results: Sequence[Dict]) -> Dict:
 
 # ---------------------------------------------------------------- CLI
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Re-validate stored exercises and drop the rejected ones")
+    p = argparse.ArgumentParser(
+        description="Re-validate stored exercises and drop the rejected ones"
+    )
     p.add_argument("--db", required=True, help="Generated SQLite database")
     p.add_argument("--config", default=str(DEFAULT_CONFIG))
     p.add_argument("--exercise-type", default="fill_in_blank", choices=SUPPORTED)
     p.add_argument("--languages", help="Comma-separated, e.g. French,Ukrainian")
     p.add_argument("--levels", help="Comma-separated, e.g. beginner,advanced")
     p.add_argument("--topics", help="Topics separated by ';'")
-    p.add_argument("--thinking", choices=["on", "off"], default="on", help="Validator reasoning (default on)")
-    p.add_argument("--batch-size", type=int, default=10, help="Items per validation call (default 10)")
-    p.add_argument("--max-tokens", type=int, default=32768, help="Upper bound per validation call")
-    p.add_argument("--threshold", type=int, help="Minimum score (default: config validation_threshold)")
-    p.add_argument("--allow-ambiguous", action="store_true", help="Do not reject fill-in-blank marked ambiguous")
-    p.add_argument("--concurrency", type=int, default=2, help="Units validated in parallel")
+    p.add_argument(
+        "--thinking",
+        choices=["on", "off"],
+        default="on",
+        help="Validator reasoning (default on)",
+    )
+    p.add_argument(
+        "--batch-size",
+        type=int,
+        default=10,
+        help="Items per validation call (default 10)",
+    )
+    p.add_argument(
+        "--max-tokens", type=int, default=32768, help="Upper bound per validation call"
+    )
+    p.add_argument(
+        "--threshold",
+        type=int,
+        help="Minimum score (default: config validation_threshold)",
+    )
+    p.add_argument(
+        "--allow-ambiguous",
+        action="store_true",
+        help="Do not reject fill-in-blank marked ambiguous",
+    )
+    p.add_argument(
+        "--concurrency", type=int, default=2, help="Units validated in parallel"
+    )
     p.add_argument("--base-url")
     p.add_argument("--api-key")
     p.add_argument("--model")
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--dry-run", action="store_true", default=True, help="Report only (default)")
-    g.add_argument("--apply", action="store_true", help="Delete rejected exercises, store scores")
-    p.add_argument("--from-report", help="Reuse the verdicts of an earlier report (no LLM calls)")
-    p.add_argument("--report", help="Report JSON path (default logs/generation/revalidate_<ts>.json)")
+    g.add_argument(
+        "--dry-run", action="store_true", default=True, help="Report only (default)"
+    )
+    g.add_argument(
+        "--apply", action="store_true", help="Delete rejected exercises, store scores"
+    )
+    p.add_argument(
+        "--from-report", help="Reuse the verdicts of an earlier report (no LLM calls)"
+    )
+    p.add_argument(
+        "--report",
+        help="Report JSON path (default logs/generation/revalidate_<ts>.json)",
+    )
     return p
 
 
@@ -275,7 +343,9 @@ def main(argv=None) -> int:
     if not Path(args.db).exists():
         print(f"ERROR: no such database: {args.db}", file=sys.stderr)
         return 2
-    report_path = Path(args.report or f"logs/generation/revalidate_{datetime.now():%Y%m%d_%H%M%S}.json")
+    report_path = Path(
+        args.report or f"logs/generation/revalidate_{datetime.now():%Y%m%d_%H%M%S}.json"
+    )
 
     if args.from_report:
         with open(args.from_report) as f:
@@ -284,16 +354,30 @@ def main(argv=None) -> int:
         meta = dict(prev.get("settings", {}), from_report=args.from_report)
         print(f"Using {len(results)} verdicts from {args.from_report}")
     else:
-        from generation.core.llm_client import LLMClient, LLMConfigError, load_llm_settings, settings_as_dict
+        from generation.core.llm_client import (
+            LLMClient,
+            LLMConfigError,
+            load_llm_settings,
+            settings_as_dict,
+        )
 
         with open(args.config) as f:
             config = json.load(f)
         gs = config.get("generation_settings", {})
-        threshold = args.threshold if args.threshold is not None else gs.get("validation_threshold", 6)
+        threshold = (
+            args.threshold
+            if args.threshold is not None
+            else gs.get("validation_threshold", 6)
+        )
         try:
             settings = load_llm_settings(
-                config, "validation",
-                overrides={"base_url": args.base_url, "api_key": args.api_key, "model": args.model},
+                config,
+                "validation",
+                overrides={
+                    "base_url": args.base_url,
+                    "api_key": args.api_key,
+                    "model": args.model,
+                },
             )
             client = LLMClient(settings=settings)
             client.verify_model()
@@ -302,17 +386,27 @@ def main(argv=None) -> int:
             return 2
         conn = sqlite3.connect(args.db)
         units = load_items(
-            conn, args.exercise_type, _split(args.languages), _split(args.levels),
+            conn,
+            args.exercise_type,
+            _split(args.languages),
+            _split(args.levels),
             [t.strip() for t in args.topics.split(";")] if args.topics else None,
         )
         conn.close()
         n = sum(len(v) for v in units.values())
-        print(f"Re-validating {n} {args.exercise_type} exercises in {len(units)} units "
-              f"({settings.describe()}, thinking={args.thinking}, batch={args.batch_size})")
+        print(
+            f"Re-validating {n} {args.exercise_type} exercises in {len(units)} units "
+            f"({settings.describe()}, thinking={args.thinking}, batch={args.batch_size})"
+        )
         results = revalidate(
-            client, args.exercise_type, units,
-            thinking=args.thinking == "on", batch_size=args.batch_size, threshold=threshold,
-            require_unambiguous=not args.allow_ambiguous, max_tokens=args.max_tokens,
+            client,
+            args.exercise_type,
+            units,
+            thinking=args.thinking == "on",
+            batch_size=args.batch_size,
+            threshold=threshold,
+            require_unambiguous=not args.allow_ambiguous,
+            max_tokens=args.max_tokens,
             concurrency=args.concurrency,
         )
         meta = {
@@ -348,8 +442,12 @@ def main(argv=None) -> int:
     with open(report_path, "w") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
     for cell, c in summary.items():
-        print(f"  {cell:28s} checked={c.get('checked', 0)} reject={c.get('reject', 0)} error={c.get('error', 0)}")
-    print(f"  distinct rejection issues: {len(issues)}; report: {report_path} ({time.time() - t0:.0f}s)")
+        print(
+            f"  {cell:28s} checked={c.get('checked', 0)} reject={c.get('reject', 0)} error={c.get('error', 0)}"
+        )
+    print(
+        f"  distinct rejection issues: {len(issues)}; report: {report_path} ({time.time() - t0:.0f}s)"
+    )
     return 0
 
 

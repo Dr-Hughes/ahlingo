@@ -71,7 +71,7 @@ class VocabItemBase(_Base):
         ...,
         description="The form the learner sees and matches in the pairs game. "
         "French nouns include the definite article ('la pomme', 'le pain', "
-        "\"l'eau\" plus gender noted separately); Ukrainian is the plain "
+        '"l\'eau" plus gender noted separately); Ukrainian is the plain '
         "dictionary form with NO stress marks.",
         json_schema_extra=_cap(100),
     )
@@ -170,7 +170,9 @@ def lesson_plan_model(language: str, vocab_per_lesson: int) -> Type[BaseModel]:
 
 
 @lru_cache(maxsize=None)
-def spine_model(language: str, n_lessons: int, vocab_per_lesson: int) -> Type[BaseModel]:
+def spine_model(
+    language: str, n_lessons: int, vocab_per_lesson: int
+) -> Type[BaseModel]:
     Lesson = lesson_plan_model(language, vocab_per_lesson)
     return create_model(
         f"{language}Curriculum{n_lessons}",
@@ -210,12 +212,17 @@ class _ExerciseCommon(_Base):
 
 
 class ConversationTurn(_Base):
-    speaker: str = Field(..., description="Speaker's first name", json_schema_extra=_cap(40))
+    speaker: str = Field(
+        ..., description="Speaker's first name", json_schema_extra=_cap(40)
+    )
     message: str = Field(
-        ..., description="What the speaker says, in the target language", json_schema_extra=_cap(500)
+        ...,
+        description="What the speaker says, in the target language",
+        json_schema_extra=_cap(500),
     )
     english: str = Field(
-        ..., description="Natural English translation of the message (English only)",
+        ...,
+        description="Natural English translation of the message (English only)",
         json_schema_extra=_cap(500),
     )
 
@@ -230,7 +237,9 @@ class ConversationItem(_ExerciseCommon):
 
 
 class TranslationItem(_ExerciseCommon):
-    english: str = Field(..., description="The English sentence", json_schema_extra=_cap(300))
+    english: str = Field(
+        ..., description="The English sentence", json_schema_extra=_cap(300)
+    )
     target: str = Field(
         ...,
         description="Natural, idiomatic translation in the target language (max 30 words)",
@@ -258,7 +267,9 @@ class FillInBlankItem(_ExerciseCommon):
         json_schema_extra=_cap(60),
     )
     distractor_2: str = Field(
-        ..., description="Second wrong option, different from the first", json_schema_extra=_cap(60)
+        ...,
+        description="Second wrong option, different from the first",
+        json_schema_extra=_cap(60),
     )
     translation: str = Field(
         ...,
@@ -271,11 +282,13 @@ class FillInBlankItem(_ExerciseCommon):
         json_schema_extra=_cap(500),
     )
     why_wrong_1: str = Field(
-        ..., description="English, one short sentence: why distractor_1 is wrong here",
+        ...,
+        description="English, one short sentence: why distractor_1 is wrong here",
         json_schema_extra=_cap(400),
     )
     why_wrong_2: str = Field(
-        ..., description="English, one short sentence: why distractor_2 is wrong here",
+        ...,
+        description="English, one short sentence: why distractor_2 is wrong here",
         json_schema_extra=_cap(400),
     )
 
@@ -341,12 +354,17 @@ _ACCEPTABLE = (
 )
 
 ItemVerdict = create_model(
-    "ItemVerdict", __base__=_Base,
-    index=_INDEX, issues=_ISSUES, score=_SCORE, acceptable=_ACCEPTABLE,
+    "ItemVerdict",
+    __base__=_Base,
+    index=_INDEX,
+    issues=_ISSUES,
+    score=_SCORE,
+    acceptable=_ACCEPTABLE,
 )
 
 UkrainianVocabVerdict = create_model(
-    "UkrainianVocabVerdict", __base__=_Base,
+    "UkrainianVocabVerdict",
+    __base__=_Base,
     index=_INDEX,
     issues=_ISSUES,
     stress_correct=(
@@ -358,14 +376,16 @@ UkrainianVocabVerdict = create_model(
         ),
     ),
     case_note_correct=(
-        bool, Field(..., description="true if the case/aspect note is correct (or empty)")
+        bool,
+        Field(..., description="true if the case/aspect note is correct (or empty)"),
     ),
     score=_SCORE,
     acceptable=_ACCEPTABLE,
 )
 
 FillInBlankVerdict = create_model(
-    "FillInBlankVerdict", __base__=_Base,
+    "FillInBlankVerdict",
+    __base__=_Base,
     index=_INDEX,
     issues=_ISSUES,
     unambiguous=(
@@ -382,7 +402,9 @@ FillInBlankVerdict = create_model(
 
 
 @lru_cache(maxsize=None)
-def verdict_batch_model(exercise_type: str, n: int, language: str = "") -> Type[BaseModel]:
+def verdict_batch_model(
+    exercise_type: str, n: int, language: str = ""
+) -> Type[BaseModel]:
     if exercise_type == "fill_in_blank":
         verdict = FillInBlankVerdict
     elif exercise_type == "vocabulary" and language == "Ukrainian":

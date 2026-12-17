@@ -74,7 +74,9 @@ def validate_batch(
                 run(indices[:mid])
                 run(indices[mid:])
             else:
-                verdicts[indices[0]] = Verdict(False, None, ["validator returned no verdict"], error=True)
+                verdicts[indices[0]] = Verdict(
+                    False, None, ["validator returned no verdict"], error=True
+                )
             return
         by_index = {v.index: v for v in result.verdicts}
         for pos, i in enumerate(indices, 1):
@@ -82,16 +84,23 @@ def validate_batch(
             if v is None and pos - 1 < len(result.verdicts):
                 v = result.verdicts[pos - 1]
             if v is None:
-                verdicts[i] = Verdict(False, None, ["validator returned no verdict"], error=True)
+                verdicts[i] = Verdict(
+                    False, None, ["validator returned no verdict"], error=True
+                )
                 continue
             passed = bool(v.acceptable) and v.score >= threshold
             issues = list(v.issues)
-            if exercise_type == "fill_in_blank" and require_unambiguous and not getattr(v, "unambiguous", True):
+            if (
+                exercise_type == "fill_in_blank"
+                and require_unambiguous
+                and not getattr(v, "unambiguous", True)
+            ):
                 passed = False
                 issues.append("ambiguous: a wrong option could also fit the blank")
             if not passed and not issues:
                 issues.append(
-                    f"reviewer score {v.score}/10 below threshold {threshold}" if v.score < threshold
+                    f"reviewer score {v.score}/10 below threshold {threshold}"
+                    if v.score < threshold
                     else f"reviewer marked the item not acceptable (score {v.score}/10) without naming a problem"
                 )
             flags = {

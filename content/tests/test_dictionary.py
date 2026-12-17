@@ -29,20 +29,36 @@ def fr(idx):
     return Dictionary(str(index_path(str(idx), "fr")), "fr")
 
 
-def uk_item(display, english, stressed="", pos="noun", gender="masculine", plural="", note=""):
-    return {"lemma": display, "display_form": display, "english": english, "part_of_speech": pos,
-            "gender": gender, "plural": plural, "stressed": stressed, "case_government": note}
+def uk_item(
+    display, english, stressed="", pos="noun", gender="masculine", plural="", note=""
+):
+    return {
+        "lemma": display,
+        "display_form": display,
+        "english": english,
+        "part_of_speech": pos,
+        "gender": gender,
+        "plural": plural,
+        "stressed": stressed,
+        "case_government": note,
+    }
 
 
 def test_build_skips_form_of_and_garbage(idx):
     con = sqlite3.connect(index_path(str(idx), "uk"))
     words = [r[0] for r in con.execute("SELECT word FROM entries")]
     assert "напою" not in words and words.count("замок") == 2
-    assert con.execute("SELECT value FROM meta WHERE key='license'").fetchone()[0].startswith("CC BY-SA")
+    assert (
+        con.execute("SELECT value FROM meta WHERE key='license'")
+        .fetchone()[0]
+        .startswith("CC BY-SA")
+    )
 
 
 def test_wrong_stress_is_replaced_and_recorded(uk):
-    it = uk_item("напій", "drink", stressed=f"напо{A}й")  # the real failure from the experiments
+    it = uk_item(
+        "напій", "drink", stressed=f"напо{A}й"
+    )  # the real failure from the experiments
     res = uk.enrich(it)
     assert res.verified and it["stressed"] == f"напі{A}й"
     assert it["_dict_verified"] == 1 and it["_dict_source"].startswith("en.wiktionary:")
@@ -62,14 +78,18 @@ def test_gloss_mismatch_applies_nothing_ambiguous(uk):
     it = uk_item("замок", "bridge", stressed=f"за{A}мок")
     r = uk.enrich(it)
     assert r.found and not r.verified and it["_dict_verified"] == 0
-    assert it["stressed"] == f"за{A}мок"  # two different stresses in the dictionary: left alone
+    assert (
+        it["stressed"] == f"за{A}мок"
+    )  # two different stresses in the dictionary: left alone
     assert not it.get("_dict_fields")
 
 
 def test_not_found_leaves_item_alone(uk):
     it = uk_item("кавуник", "coffee maker", stressed=f"каву{A}ник")
     r = uk.enrich(it)
-    assert not r.found and it["stressed"] == f"каву{A}ник" and it["_dict_verified"] is None
+    assert (
+        not r.found and it["stressed"] == f"каву{A}ник" and it["_dict_verified"] is None
+    )
 
 
 def test_gender_plural_only_and_usually_plural_sense(uk):
@@ -77,16 +97,28 @@ def test_gender_plural_only_and_usually_plural_sense(uk):
     uk.enrich(money)
     assert money["gender"] == "plural_only" and money["stressed"] == f"гро{A}ші"
     assert money["plural"] == ""  # placeholder cleared
-    weight = uk_item("вага", "weight", stressed=f"вага{A}", gender="feminine", plural="ваги")
+    weight = uk_item(
+        "вага", "weight", stressed=f"вага{A}", gender="feminine", plural="ваги"
+    )
     r = uk.enrich(weight)
-    assert weight["gender"] == "feminine" and "gender" not in r.changes  # 'plural-only, usually' sense ignored
+    assert (
+        weight["gender"] == "feminine" and "gender" not in r.changes
+    )  # 'plural-only, usually' sense ignored
 
 
 def test_genitive_note_corrected_but_prose_untouched(uk):
     it = uk_item("напій", "drink", stressed=f"напі{A}й", note="gen. sg. напоя")
     uk.enrich(it)
-    assert it["case_government"] == "gen. sg. напою" and "case_government" in it["_dict_fields"]
-    it2 = uk_item("напій", "drink", stressed=f"напі{A}й", note="masculine noun; gen. sg. after 'до'")
+    assert (
+        it["case_government"] == "gen. sg. напою"
+        and "case_government" in it["_dict_fields"]
+    )
+    it2 = uk_item(
+        "напій",
+        "drink",
+        stressed=f"напі{A}й",
+        note="masculine noun; gen. sg. after 'до'",
+    )
     uk.enrich(it2)
     assert it2["case_government"] == "masculine noun; gen. sg. after 'до'"
 
@@ -104,8 +136,14 @@ def test_capitalisation_only_difference_is_agreement(uk):
 
 
 def fr_item(display, english, gender, plural="", lemma=None, pos="noun"):
-    return {"lemma": lemma or display.split()[-1], "display_form": display, "english": english,
-            "part_of_speech": pos, "gender": gender, "plural": plural}
+    return {
+        "lemma": lemma or display.split()[-1],
+        "display_form": display,
+        "english": english,
+        "part_of_speech": pos,
+        "gender": gender,
+        "plural": plural,
+    }
 
 
 def test_french_gender_and_article_fixed(fr):
@@ -134,9 +172,18 @@ def test_french_plural_alternatives_placeholders_and_mass_nouns(fr):
 
 
 def test_french_head_noun_of_unlisted_phrase(fr):
-    it = fr_item("le station de métro", "the metro station", "masculine", lemma="station de métro")
+    it = fr_item(
+        "le station de métro",
+        "the metro station",
+        "masculine",
+        lemma="station de métro",
+    )
     r = fr.enrich(it)
-    assert r.verified and it["display_form"] == "la station de métro" and it["gender"] == "feminine"
+    assert (
+        r.verified
+        and it["display_form"] == "la station de métro"
+        and it["gender"] == "feminine"
+    )
     assert it["_dict_source"].endswith("head=station")
 
 

@@ -20,14 +20,23 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from generation.utils.dictionary import DEFAULT_INDEX_DIR, Dictionary, get_dictionary
-from generation.utils.grammar_check import GrammarChecker, GrammarSettings, get_grammar_checker
+from generation.utils.grammar_check import (
+    GrammarChecker,
+    GrammarSettings,
+    get_grammar_checker,
+)
 
 log = logging.getLogger(__name__)
 
 # Fallback when the store has no languages.code yet (same table as content_store).
 FALLBACK_CODES = {
-    "French": "fr", "Ukrainian": "uk", "Spanish": "es", "German": "de",
-    "Italian": "it", "Portuguese": "pt", "English": "en",
+    "French": "fr",
+    "Ukrainian": "uk",
+    "Spanish": "es",
+    "German": "de",
+    "Italian": "it",
+    "Portuguese": "pt",
+    "English": "en",
 }
 
 
@@ -68,14 +77,22 @@ def language_code(language: str, store=None) -> Optional[str]:
 
 
 class QualityLayers:
-    def __init__(self, language: str, dict_settings: DictionarySettings,
-                 grammar_settings: GrammarSettings, store=None, stats=None):
+    def __init__(
+        self,
+        language: str,
+        dict_settings: DictionarySettings,
+        grammar_settings: GrammarSettings,
+        store=None,
+        stats=None,
+    ):
         self.language = language
         self.code = language_code(language, store)
         self.stats = stats
         self.dict_settings = dict_settings
         self.dictionary: Optional[Dictionary] = (
-            get_dictionary(self.code, dict_settings.index_dir) if dict_settings.enabled else None
+            get_dictionary(self.code, dict_settings.index_dir)
+            if dict_settings.enabled
+            else None
         )
         self.grammar: Optional[GrammarChecker] = get_grammar_checker(grammar_settings)
 
@@ -86,18 +103,26 @@ class QualityLayers:
     # ------------------------------------------------------------ vocabulary
     def enrich_vocab(self, item: Dict) -> List[str]:
         """Dictionary-enrich one vocabulary item in place. Returns issues (only
-        for words that are neither in the dictionary nor known to LanguageTool's speller)."""
+        for words that are neither in the dictionary nor known to LanguageTool's speller).
+        """
         if self.dictionary is None:
             return []
         res = self.dictionary.enrich(item)
         if not res.found:
             self._inc("vocabulary.dict_not_found")
             display = (item.get("display_form") or "").strip()
-            if (self.dict_settings.spellcheck_unknown and self.grammar is not None
-                    and display and " " not in display):
+            if (
+                self.dict_settings.spellcheck_unknown
+                and self.grammar is not None
+                and display
+                and " " not in display
+            ):
                 matches = [
-                    m for m in self.grammar.check_text(display, self.code, "display_form")
-                    if "SPELL" in m.rule_id or "MORFOLOGIK" in m.rule_id or m.category == "TYPOS"
+                    m
+                    for m in self.grammar.check_text(display, self.code, "display_form")
+                    if "SPELL" in m.rule_id
+                    or "MORFOLOGIK" in m.rule_id
+                    or m.category == "TYPOS"
                 ]
                 if matches:
                     self._inc("vocabulary.dict_unknown_misspelled")
@@ -110,7 +135,11 @@ class QualityLayers:
                     ]
             return []
         self._inc("vocabulary.dict_found")
-        self._inc("vocabulary.dict_verified" if res.verified else "vocabulary.dict_gloss_mismatch")
+        self._inc(
+            "vocabulary.dict_verified"
+            if res.verified
+            else "vocabulary.dict_gloss_mismatch"
+        )
         for f in res.changes:
             self._inc(f"vocabulary.dict_corrected_{f}")
         return []

@@ -136,7 +136,9 @@ class ContentGenerator:
         self.db_path = db_path
         self.store = ContentStore(db_path)
         self._t0 = time.time()
-        self.report_path = self.failures_dir / f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        self.report_path = (
+            self.failures_dir / f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        )
 
     def units(self, languages=None, levels=None, topics=None) -> List[Dict[str, str]]:
         return [
@@ -146,22 +148,41 @@ class ContentGenerator:
             for t in (topics or self.config["topics"])
         ]
 
-    def _run_unit(self, unit: Dict, exercise_types: List[str], lesson_filter=None) -> Dict:
+    def _run_unit(
+        self, unit: Dict, exercise_types: List[str], lesson_filter=None
+    ) -> Dict:
         t0 = time.time()
         pipe = UnitPipeline(
-            self.gen_client, self.val_client, self.settings,
-            unit["language"], unit["level"], unit["topic"],
-            store=self.store, write=True, stats=self.stats,
+            self.gen_client,
+            self.val_client,
+            self.settings,
+            unit["language"],
+            unit["level"],
+            unit["topic"],
+            store=self.store,
+            write=True,
+            stats=self.stats,
             log=lambda msg: tqdm.write(msg),
         )
         try:
             failures = pipe.run(exercise_types, lesson_filter)
         except Exception as exc:  # keep the pool alive; record and move on
             logging.exception("Unit %s failed", unit)
-            failures = [dict(unit, exercise_type=et, stage="exception", issues=[str(exc)], lesson_number=None) for et in exercise_types]
+            failures = [
+                dict(
+                    unit,
+                    exercise_type=et,
+                    stage="exception",
+                    issues=[str(exc)],
+                    lesson_number=None,
+                )
+                for et in exercise_types
+            ]
         with self._lock:
             self.failures.extend(failures)
-            self.save_report(time.time() - self._t0, quiet=True)  # incremental: survives crashes
+            self.save_report(
+                time.time() - self._t0, quiet=True
+            )  # incremental: survives crashes
         counts = {et: len(pipe.accepted.get(et, [])) for et in exercise_types}
         tqdm.write(
             f"  done {unit['language']}/{unit['level']}/{unit['topic']}: "
@@ -170,19 +191,35 @@ class ContentGenerator:
         )
         return counts
 
-    def run(self, units: List[Dict], exercise_types: List[str], lesson_filters: Optional[Dict] = None):
+    def run(
+        self,
+        units: List[Dict],
+        exercise_types: List[str],
+        lesson_filters: Optional[Dict] = None,
+    ):
         s = self.settings
         print("=" * 78)
         print("AHLingo content generation")
         print(f"  DB:            {self.db_path}")
-        print(f"  generation:    {self.gen_client.settings.describe()} (thinking={'on' if s.thinking_generation else 'off'})")
-        print(f"  validation:    {self.val_client.settings.describe()} (thinking={'on' if s.thinking_validation else 'off'}, enabled={s.validate})")
-        print(f"  dictionary:    {'on (' + s.dictionary.index_dir + ')' if s.dictionary.enabled else 'off'}   languagetool: {'on' if s.languagetool.enabled else 'off'}")
+        print(
+            f"  generation:    {self.gen_client.settings.describe()} (thinking={'on' if s.thinking_generation else 'off'})"
+        )
+        print(
+            f"  validation:    {self.val_client.settings.describe()} (thinking={'on' if s.thinking_validation else 'off'}, enabled={s.validate})"
+        )
+        print(
+            f"  dictionary:    {'on (' + s.dictionary.index_dir + ')' if s.dictionary.enabled else 'off'}   languagetool: {'on' if s.languagetool.enabled else 'off'}"
+        )
         print(f"  units:         {len(units)}  x  types: {', '.join(exercise_types)}")
-        print(f"  lessons/unit:  {s.lessons_per_unit}  batch sizes: {s.batch_sizes}  concurrency: {self.concurrency}")
+        print(
+            f"  lessons/unit:  {s.lessons_per_unit}  batch sizes: {s.batch_sizes}  concurrency: {self.concurrency}"
+        )
         print("=" * 78)
         t0 = time.time()
-        with ThreadPoolExecutor(self.concurrency) as pool, tqdm(total=len(units), desc="units") as bar:
+        with (
+            ThreadPoolExecutor(self.concurrency) as pool,
+            tqdm(total=len(units), desc="units") as bar,
+        ):
             futures = []
             for u in units:
                 key = (u["language"], u["level"], u["topic"])
@@ -232,7 +269,9 @@ class ContentGenerator:
             json.dump(report, f, indent=2, ensure_ascii=False, default=str)
         tmp.replace(self.report_path)
         if not quiet:
-            print(f"Run report ({len(self.failures)} failed lessons): {self.report_path}")
+            print(
+                f"Run report ({len(self.failures)} failed lessons): {self.report_path}"
+            )
 
 
 def failures_to_filters(path: str) -> Dict:
@@ -271,13 +310,29 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("selection")
     g.add_argument("--languages", help="Comma-separated, e.g. French,Ukrainian")
     g.add_argument("--levels", help="Comma-separated, e.g. beginner,advanced")
-    g.add_argument("--topics", help="Topics (they contain commas: separate several with ';')")
-    g.add_argument("--exercise-types", help="Comma-separated: pairs,conversations,translations,fill_in_blank")
-    g.add_argument("--max-units", "--max-combinations", dest="max_units", type=int, help="Limit number of units (testing)")
-    g.add_argument("--add-language", help="Generate everything for a language not in the config")
+    g.add_argument(
+        "--topics", help="Topics (they contain commas: separate several with ';')"
+    )
+    g.add_argument(
+        "--exercise-types",
+        help="Comma-separated: pairs,conversations,translations,fill_in_blank",
+    )
+    g.add_argument(
+        "--max-units",
+        "--max-combinations",
+        dest="max_units",
+        type=int,
+        help="Limit number of units (testing)",
+    )
+    g.add_argument(
+        "--add-language", help="Generate everything for a language not in the config"
+    )
     g.add_argument("--add-level", help="Generate everything for a new level")
     g.add_argument("--add-topic", help="Generate everything for a new topic")
-    g.add_argument("--retry-failures", help="Failures JSON from a previous run: regenerate only the failed lessons")
+    g.add_argument(
+        "--retry-failures",
+        help="Failures JSON from a previous run: regenerate only the failed lessons",
+    )
     m = p.add_argument_group("LLM endpoint (CLI > env AHLINGO_LLM_* > config)")
     m.add_argument("--base-url")
     m.add_argument("--api-key")
@@ -286,21 +341,52 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--validation-api-key")
     m.add_argument("--validation-model")
     t = p.add_argument_group("generation settings (override config)")
-    t.add_argument("--lessons", type=int, help="Lessons (= exercises per type) per unit")
-    t.add_argument("--batch-size", action="append", default=[], metavar="TYPE=N",
-                   help="Per-type batch size, e.g. conversations=5 (repeatable); TYPE may be 'all'")
+    t.add_argument(
+        "--lessons", type=int, help="Lessons (= exercises per type) per unit"
+    )
+    t.add_argument(
+        "--batch-size",
+        action="append",
+        default=[],
+        metavar="TYPE=N",
+        help="Per-type batch size, e.g. conversations=5 (repeatable); TYPE may be 'all'",
+    )
     t.add_argument("--concurrency", type=int, help="Units processed in parallel")
     t.add_argument("--generation-thinking", choices=["on", "off"])
     t.add_argument("--validation-thinking", choices=["on", "off"])
-    t.add_argument("--validation-batch-size", type=int, help="Items per validation call (keep ~10 with thinking on)")
-    t.add_argument("--no-think", action="store_true", help="Thinking off for generation AND validation")
-    t.add_argument("--no-validate", action="store_true", help="Skip LLM validation (deterministic + similarity checks only)")
+    t.add_argument(
+        "--validation-batch-size",
+        type=int,
+        help="Items per validation call (keep ~10 with thinking on)",
+    )
+    t.add_argument(
+        "--no-think",
+        action="store_true",
+        help="Thinking off for generation AND validation",
+    )
+    t.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="Skip LLM validation (deterministic + similarity checks only)",
+    )
     t.add_argument("--repair-rounds", type=int)
-    t.add_argument("--dictionary", choices=["on", "off"], help="Wiktionary grounding of vocabulary (generation_settings.dictionary)")
-    t.add_argument("--dictionary-dir", help="Directory with <code>.sqlite dictionary indexes")
-    t.add_argument("--languagetool", choices=["on", "off"], help="LanguageTool grammar check (generation_settings.languagetool)")
+    t.add_argument(
+        "--dictionary",
+        choices=["on", "off"],
+        help="Wiktionary grounding of vocabulary (generation_settings.dictionary)",
+    )
+    t.add_argument(
+        "--dictionary-dir", help="Directory with <code>.sqlite dictionary indexes"
+    )
+    t.add_argument(
+        "--languagetool",
+        choices=["on", "off"],
+        help="LanguageTool grammar check (generation_settings.languagetool)",
+    )
     o = p.add_argument_group("misc")
-    o.add_argument("--dry-run", action="store_true", help="Run against a temporary copy of the DB")
+    o.add_argument(
+        "--dry-run", action="store_true", help="Run against a temporary copy of the DB"
+    )
     o.add_argument("--debug", action="store_true")
     o.add_argument("--failures-dir", default="logs/generation")
     return p
@@ -308,7 +394,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING, format="%(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.DEBUG if args.debug else logging.WARNING,
+        format="%(levelname)s %(message)s",
+    )
     config = load_config(args.config)
     gs = config.get("generation_settings", {})
     settings = PipelineSettings.from_config(gs)
@@ -342,15 +431,28 @@ def main(argv=None):
         settings.languagetool.enabled = args.languagetool == "on"
 
     try:
-        gen_overrides = {"base_url": args.base_url, "api_key": args.api_key, "model": args.model}
+        gen_overrides = {
+            "base_url": args.base_url,
+            "api_key": args.api_key,
+            "model": args.model,
+        }
         gen_settings = load_llm_settings(config, "generation", overrides=gen_overrides)
         val_settings = load_llm_settings(
-            config, "validation",
-            overrides={"base_url": args.validation_base_url, "api_key": args.validation_api_key, "model": args.validation_model},
+            config,
+            "validation",
+            overrides={
+                "base_url": args.validation_base_url,
+                "api_key": args.validation_api_key,
+                "model": args.validation_model,
+            },
             generation_overrides=gen_overrides,
         )
         gen_client = LLMClient(settings=gen_settings, debug=args.debug)
-        val_client = gen_client if val_settings == gen_settings else LLMClient(settings=val_settings, debug=args.debug)
+        val_client = (
+            gen_client
+            if val_settings == gen_settings
+            else LLMClient(settings=val_settings, debug=args.debug)
+        )
         gen_client.verify_model()
         if val_client is not gen_client:
             val_client.verify_model()
@@ -364,7 +466,10 @@ def main(argv=None):
     types = _split(args.exercise_types) or config["exercise_types"]
     unknown = [t for t in types if t not in EXERCISE_TYPES]
     if unknown:
-        print(f"ERROR: unknown exercise types {unknown}; choose from {EXERCISE_TYPES}", file=sys.stderr)
+        print(
+            f"ERROR: unknown exercise types {unknown}; choose from {EXERCISE_TYPES}",
+            file=sys.stderr,
+        )
         return 2
     if args.add_language:
         languages = [args.add_language]
@@ -374,9 +479,14 @@ def main(argv=None):
         topics = [args.add_topic]
 
     generator = ContentGenerator(
-        config, args.db_path, gen_client, val_client, settings,
+        config,
+        args.db_path,
+        gen_client,
+        val_client,
+        settings,
         concurrency=args.concurrency or gs.get("concurrency", 2),
-        dry_run=args.dry_run, failures_dir=args.failures_dir,
+        dry_run=args.dry_run,
+        failures_dir=args.failures_dir,
     )
 
     lesson_filters = None
@@ -384,13 +494,18 @@ def main(argv=None):
         lesson_filters = failures_to_filters(args.retry_failures)
         # --languages / --levels / --topics narrow the retry to those units.
         lesson_filters = {
-            k: v for k, v in lesson_filters.items()
+            k: v
+            for k, v in lesson_filters.items()
             if (not languages or k[0] in languages)
             and (not levels or k[1].lower() in {l.lower() for l in levels})
             and (not topics or k[2] in topics)
         }
-        units = [{"language": k[0], "level": k[1], "topic": k[2]} for k in lesson_filters]
-        types = sorted({et for f in lesson_filters.values() for et in f}, key=EXERCISE_TYPES.index)
+        units = [
+            {"language": k[0], "level": k[1], "topic": k[2]} for k in lesson_filters
+        ]
+        types = sorted(
+            {et for f in lesson_filters.values() for et in f}, key=EXERCISE_TYPES.index
+        )
         print(f"Retrying failed lessons in {len(units)} unit(s): {lesson_filters}")
     else:
         units = generator.units(languages, levels, topics)

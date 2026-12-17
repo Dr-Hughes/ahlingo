@@ -1,5 +1,5 @@
 huggingface_hub
+language_tool_python
 openai
 pydantic
 tqdm
-language_tool_python

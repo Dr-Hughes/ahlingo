@@ -20,16 +20,45 @@ _WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*", re.UNICODE)
 # Frequent Russian words written only with letters Ukrainian also has (so the
 # ы/э/ъ/ё check misses them). Each has a different standard Ukrainian form.
 RUSSIAN_WORDS = {
-    "отель": "готель", "кушать": "їсти", "спасибо": "дякую", "пожалуйста": "будь ласка",
-    "конечно": "звичайно", "сейчас": "зараз", "хорошо": "добре", "что": "що",
-    "где": "де", "когда": "коли", "нет": "ні / немає", "сколько": "скільки",
-    "здравствуйте": "добрий день", "пока": "поки / бувай", "можно": "можна",
-    "нужно": "потрібно", "тоже": "теж", "очень": "дуже", "только": "тільки",
-    "сегодня": "сьогодні", "завтрак": "сніданок", "обед": "обід", "ужин": "вечеря",
-    "вкусно": "смачно", "почему": "чому", "потому": "тому", "сдача": "решта",
-    "счёт": "рахунок", "счет": "рахунок", "улица": "вулиця", "налево": "ліворуч",
-    "направо": "праворуч", "прямо": None, "остановка": "зупинка", "билет": "квиток",
-    "поезд": "потяг", "самолёт": "літак", "самолет": "літак", "вокзал": None,
+    "отель": "готель",
+    "кушать": "їсти",
+    "спасибо": "дякую",
+    "пожалуйста": "будь ласка",
+    "конечно": "звичайно",
+    "сейчас": "зараз",
+    "хорошо": "добре",
+    "что": "що",
+    "где": "де",
+    "когда": "коли",
+    "нет": "ні / немає",
+    "сколько": "скільки",
+    "здравствуйте": "добрий день",
+    "пока": "поки / бувай",
+    "можно": "можна",
+    "нужно": "потрібно",
+    "тоже": "теж",
+    "очень": "дуже",
+    "только": "тільки",
+    "сегодня": "сьогодні",
+    "завтрак": "сніданок",
+    "обед": "обід",
+    "ужин": "вечеря",
+    "вкусно": "смачно",
+    "почему": "чому",
+    "потому": "тому",
+    "сдача": "решта",
+    "счёт": "рахунок",
+    "счет": "рахунок",
+    "улица": "вулиця",
+    "налево": "ліворуч",
+    "направо": "праворуч",
+    "прямо": None,
+    "остановка": "зупинка",
+    "билет": "квиток",
+    "поезд": "потяг",
+    "самолёт": "літак",
+    "самолет": "літак",
+    "вокзал": None,
 }
 RUSSIAN_WORDS = {k: v for k, v in RUSSIAN_WORDS.items() if v}
 UKRAINIAN_VOWELS = set("аеєиіїоуюяАЕЄИІЇОУЮЯ")
@@ -42,7 +71,7 @@ NOTE_MAX_WORDS = 80
 TRANSLATION_MAX_WORDS = 30
 FIB_MAX_WORDS = 25
 LENGTH_TOLERANCE = 5
-_OPENING = set(" \t\n«\"“‘(¿¡—–-")
+_OPENING = set(' \t\n«"“‘(¿¡—–-')
 
 
 # --------------------------------------------------------------------------
@@ -50,7 +79,9 @@ _OPENING = set(" \t\n«\"“‘(¿¡—–-")
 # --------------------------------------------------------------------------
 def strip_stress(text: str) -> str:
     """Remove combining acute stress marks (Ukrainian) without touching й/ї."""
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).replace(STRESS, ""))
+    return unicodedata.normalize(
+        "NFC", unicodedata.normalize("NFC", text).replace(STRESS, "")
+    )
 
 
 def fold(text: str) -> str:
@@ -108,7 +139,9 @@ def _latin_tokens(text: str, allow_acronyms: bool = True) -> List[str]:
 
 
 def _cyrillic_tokens(text: str) -> List[str]:
-    return list(dict.fromkeys(t for t in _TOKEN_RE.findall(text) if _CYRILLIC_RE.search(t)))
+    return list(
+        dict.fromkeys(t for t in _TOKEN_RE.findall(text) if _CYRILLIC_RE.search(t))
+    )
 
 
 def _quote(tokens: Sequence[str], n: int = 4) -> str:
@@ -124,7 +157,9 @@ def script_issues(text: str, language: str, field: str) -> List[str]:
         return []
     issues = []
     if language == "Ukrainian":
-        latin = _latin_tokens(text, allow_acronyms=field not in ("display_form", "lemma"))
+        latin = _latin_tokens(
+            text, allow_acronyms=field not in ("display_form", "lemma")
+        )
         if latin:
             mixed = [t for t in latin if _CYRILLIC_RE.search(t)]
             if mixed:
@@ -147,7 +182,9 @@ def script_issues(text: str, language: str, field: str) -> List[str]:
             )
         for w in set(_WORD_RE.findall(strip_stress(text).lower())):
             if w in RUSSIAN_WORDS:
-                issues.append(f"{field} uses the Russian word '{w}'; Ukrainian: '{RUSSIAN_WORDS[w]}'")
+                issues.append(
+                    f"{field} uses the Russian word '{w}'; Ukrainian: '{RUSSIAN_WORDS[w]}'"
+                )
     elif language in ("English", "French", "Spanish", "German", "Italian"):
         if _CYRILLIC_RE.search(text):
             issues.append(
@@ -174,7 +211,11 @@ def english_issues(text: str, field: str, allow_quoted: bool = False) -> List[st
     if allow_quoted:
         rest = _QUOTED_RE.sub(" ", text)
         cyr = _cyrillic_tokens(rest)
-        n_latin = sum(1 for t in _TOKEN_RE.findall(rest) if _LATIN_RE.search(t) and not _CYRILLIC_RE.search(t))
+        n_latin = sum(
+            1
+            for t in _TOKEN_RE.findall(rest)
+            if _LATIN_RE.search(t) and not _CYRILLIC_RE.search(t)
+        )
         mixed = [t for t in cyr if _LATIN_RE.search(t) and not re.search(r"-", t)]
         if not mixed and (not cyr or (len(cyr) <= 2 and n_latin >= 8)):
             return []
@@ -207,7 +248,9 @@ def _occurrences(sentence: str, answer: str) -> List[int]:
     return found
 
 
-def make_blank(full_sentence: str, answer: str) -> Tuple[Optional[str], Optional[int], List[str]]:
+def make_blank(
+    full_sentence: str, answer: str
+) -> Tuple[Optional[str], Optional[int], List[str]]:
     """Replace the answer in the full sentence with a single ``_``.
 
     Returns (blanked_sentence, blank_position, issues). ``blank_position`` is
@@ -217,26 +260,48 @@ def make_blank(full_sentence: str, answer: str) -> Tuple[Optional[str], Optional
     full_sentence = (full_sentence or "").strip()
     answer = (answer or "").strip()
     if "_" in full_sentence:
-        return None, None, ["full_sentence must be the complete sentence without any underscore/blank"]
+        return (
+            None,
+            None,
+            [
+                "full_sentence must be the complete sentence without any underscore/blank"
+            ],
+        )
     if not answer:
         return None, None, ["answer is empty"]
     occ = _occurrences(full_sentence, answer)
     if not occ:
         if fold(answer) in fold(full_sentence):
-            return None, None, [
-                f"answer '{answer}' must be a whole word (or words) of full_sentence, "
-                "not part of a word or an elided form like l'eau"
-            ]
-        return None, None, [f"answer '{answer}' does not appear verbatim in full_sentence"]
+            return (
+                None,
+                None,
+                [
+                    f"answer '{answer}' must be a whole word (or words) of full_sentence, "
+                    "not part of a word or an elided form like l'eau"
+                ],
+            )
+        return (
+            None,
+            None,
+            [f"answer '{answer}' does not appear verbatim in full_sentence"],
+        )
     if len(occ) > 1:
-        return None, None, [
-            f"answer '{answer}' occurs {len(occ)} times in full_sentence; it must occur exactly once"
-        ]
+        return (
+            None,
+            None,
+            [
+                f"answer '{answer}' occurs {len(occ)} times in full_sentence; it must occur exactly once"
+            ],
+        )
     i = occ[0]
     before = full_sentence[i - 1] if i > 0 else " "
     if before not in _OPENING:
-        return None, None, [f"answer '{answer}' must start a separate word in full_sentence"]
-    blanked = full_sentence[:i] + "_" + full_sentence[i + len(answer):]
+        return (
+            None,
+            None,
+            [f"answer '{answer}' must start a separate word in full_sentence"],
+        )
+    blanked = full_sentence[:i] + "_" + full_sentence[i + len(answer) :]
     tokens = blanked.split()
     positions = [n for n, tok in enumerate(tokens) if "_" in tok]
     if blanked.count("_") != 1 or len(positions) != 1:
@@ -248,7 +313,14 @@ def fill_in_blank_issues(item: Dict, language: str) -> Tuple[List[str], Optional
     """Check a FillInBlankItem dict; on success also return the DB-shaped row."""
     issues = empty_field_issues(
         item,
-        ["full_sentence", "answer", "distractor_1", "distractor_2", "translation", "explanation"],
+        [
+            "full_sentence",
+            "answer",
+            "distractor_1",
+            "distractor_2",
+            "translation",
+            "explanation",
+        ],
     )
     if issues:
         return issues, None
@@ -270,13 +342,19 @@ def fill_in_blank_issues(item: Dict, language: str) -> Tuple[List[str], Optional
         issues.append("translation must be a complete English sentence without blanks")
     for f in ("explanation", "why_wrong_1", "why_wrong_2", "grammar_note"):
         if word_count(item.get(f, "")) > NOTE_MAX_WORDS:
-            issues.append(f"{f} is too long (max ~{NOTE_MAX_WORDS} words): keep it to 1-3 short sentences")
+            issues.append(
+                f"{f} is too long (max ~{NOTE_MAX_WORDS} words): keep it to 1-3 short sentences"
+            )
     n_words = word_count(item["full_sentence"])
     if n_words < 4 or n_words > FIB_MAX_WORDS + LENGTH_TOLERANCE:
-        issues.append(f"full_sentence should be 4-{FIB_MAX_WORDS} words (got {n_words})")
+        issues.append(
+            f"full_sentence should be 4-{FIB_MAX_WORDS} words (got {n_words})"
+        )
     for name, val in (("distractor_1", d1), ("distractor_2", d2)):
         if fold(val) and _occurrences(item["full_sentence"], val):
-            issues.append(f"{name} '{val}' already appears in the sentence; choose another")
+            issues.append(
+                f"{name} '{val}' already appears in the sentence; choose another"
+            )
     blanked, pos, blank_issues = make_blank(item["full_sentence"], answer)
     issues += blank_issues
     if issues:
@@ -313,7 +391,9 @@ def _stress_issues(stressed: str, plain: str) -> List[str]:
         if any(part.count(STRESS) > 1 for part in core.split("-")):
             issues.append(f"'{w}' has more than one stress mark")
         if n_vowels >= 2 and n_marks == 0 and "-" not in w:
-            issues.append(f"'{w}' needs a stress mark (U+0301 after the stressed vowel)")
+            issues.append(
+                f"'{w}' needs a stress mark (U+0301 after the stressed vowel)"
+            )
         for idx, ch in enumerate(core):
             if ch == STRESS and (idx == 0 or core[idx - 1] not in UKRAINIAN_VOWELS):
                 issues.append(f"stress mark in '{w}' must follow a vowel")
@@ -321,7 +401,9 @@ def _stress_issues(stressed: str, plain: str) -> List[str]:
 
 
 def vocab_issues(item: Dict, language: str) -> List[str]:
-    issues = empty_field_issues(item, ["lemma", "display_form", "english", "example_sentence"])
+    issues = empty_field_issues(
+        item, ["lemma", "display_form", "english", "example_sentence"]
+    )
     if issues:
         return issues
     display = item["display_form"]
@@ -336,7 +418,9 @@ def vocab_issues(item: Dict, language: str) -> List[str]:
         issues.append("example_translation must be an English translation")
     for f in ("example_sentence", "example_translation"):
         if word_count(item.get(f, "")) > EXAMPLE_MAX_WORDS:
-            issues.append(f"{f} is too long (max {EXAMPLE_MAX_WORDS} words); write one short sentence, no notes")
+            issues.append(
+                f"{f} is too long (max {EXAMPLE_MAX_WORDS} words); write one short sentence, no notes"
+            )
     if len(item.get("case_government") or "") > 200:
         issues.append("case_government note is too long; keep it terse")
     if word_count(display) > 6:
@@ -351,7 +435,9 @@ def vocab_issues(item: Dict, language: str) -> List[str]:
             issues.append("French nouns need gender masculine/feminine")
     if language == "Ukrainian":
         if STRESS in display or STRESS in item["lemma"]:
-            issues.append("display_form and lemma must not contain stress marks (use the 'stressed' field)")
+            issues.append(
+                "display_form and lemma must not contain stress marks (use the 'stressed' field)"
+            )
         stressed = item.get("stressed") or ""
         if not stressed:
             issues.append("stressed form is empty")
@@ -365,7 +451,9 @@ def vocab_issues(item: Dict, language: str) -> List[str]:
 def pair_set_issues(items: List[Dict], min_pairs: int = 5) -> List[str]:
     issues = []
     if len(items) < min_pairs:
-        issues.append(f"pairs exercise needs at least {min_pairs} pairs (got {len(items)})")
+        issues.append(
+            f"pairs exercise needs at least {min_pairs} pairs (got {len(items)})"
+        )
     eng = [fold(i.get("english", "")) for i in items]
     tgt = [fold(i.get("display_form", "")) for i in items]
     if len(set(eng)) != len(eng):
@@ -384,8 +472,14 @@ def conversation_issues(item: Dict, language: str) -> List[str]:
     if len(turns) < 4:
         issues.append("conversation needs at least 4 turns")
     speakers = [fold(t.get("speaker", "")) for t in turns]
-    if any(len(sp) <= 2 or re.match(r"^(speaker|person|customer|waiter|client|serveur|a|b)\b", sp) for sp in speakers):
-        issues.append("speakers must have real first names typical for the language (not 'A', 'B' or roles)")
+    if any(
+        len(sp) <= 2
+        or re.match(r"^(speaker|person|customer|waiter|client|serveur|a|b)\b", sp)
+        for sp in speakers
+    ):
+        issues.append(
+            "speakers must have real first names typical for the language (not 'A', 'B' or roles)"
+        )
     if len(set(speakers)) < 2:
         issues.append("conversation needs at least two different speakers")
     if any(a == b for a, b in zip(speakers, speakers[1:])):
@@ -394,7 +488,10 @@ def conversation_issues(item: Dict, language: str) -> List[str]:
     if len(set(msgs)) != len(msgs):
         issues.append("conversation repeats a message")
     for n, t in enumerate(turns, 1):
-        if word_count(t.get("message", "")) > 60 or word_count(t.get("english", "")) > 70:
+        if (
+            word_count(t.get("message", "")) > 60
+            or word_count(t.get("english", "")) > 70
+        ):
             issues.append(f"turn {n} is too long (max ~60 words)")
         if not (t.get("message") or "").strip():
             issues.append(f"turn {n} message is empty")
@@ -416,7 +513,9 @@ def translation_issues(item: Dict, language: str) -> List[str]:
         issues.append("target is identical to the English sentence")
     n = word_count(item["target"])
     if n < 3 or n > TRANSLATION_MAX_WORDS + LENGTH_TOLERANCE:
-        issues.append(f"target sentence should be 3-{TRANSLATION_MAX_WORDS} words (got {n})")
+        issues.append(
+            f"target sentence should be 3-{TRANSLATION_MAX_WORDS} words (got {n})"
+        )
     if "_" in item["target"] or "_" in item["english"]:
         issues.append("sentences must not contain underscores")
     return issues
@@ -432,7 +531,9 @@ def similarity_key(exercise_type: str, item: Dict) -> str:
     if exercise_type == "translations":
         return item.get("target", "")
     if exercise_type == "fill_in_blank":
-        return item.get("full_sentence") or item.get("sentence", "").replace("_", item.get("correct_answer", ""))
+        return item.get("full_sentence") or item.get("sentence", "").replace(
+            "_", item.get("correct_answer", "")
+        )
     if exercise_type == "vocabulary":
         return item.get("lemma", "")
     raise ValueError(exercise_type)
@@ -501,11 +602,30 @@ def deterministic_issues(exercise_type: str, item: Dict, language: str) -> List[
 # --------------------------------------------------------------------------
 # Latin letters that look like Cyrillic ones. Inside an otherwise Cyrillic word
 # they are typos from the tokenizer ("зменшiть", "пересеcти") and are swapped.
-_HOMOGLYPHS = str.maketrans({
-    "a": "а", "c": "с", "e": "е", "i": "і", "o": "о", "p": "р", "x": "х", "y": "у",
-    "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "I": "І", "K": "К", "M": "М",
-    "O": "О", "P": "Р", "T": "Т", "X": "Х",
-})
+_HOMOGLYPHS = str.maketrans(
+    {
+        "a": "а",
+        "c": "с",
+        "e": "е",
+        "i": "і",
+        "o": "о",
+        "p": "р",
+        "x": "х",
+        "y": "у",
+        "A": "А",
+        "B": "В",
+        "C": "С",
+        "E": "Е",
+        "H": "Н",
+        "I": "І",
+        "K": "К",
+        "M": "М",
+        "O": "О",
+        "P": "Р",
+        "T": "Т",
+        "X": "Х",
+    }
+)
 _HOMOGLYPH_LATIN = set("aceiopxyABCEHIKMOPTX")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
 _PAREN_RE = re.compile(r"\s*[\(\[][^()\[\]]*[\)\]]")
@@ -542,7 +662,9 @@ def strip_cyrillic_asides(text: str, segments: bool = True) -> str:
     """
     if not text or not _CYRILLIC_RE.search(text):
         return text
-    out = _PAREN_RE.sub(lambda m: "" if _CYRILLIC_RE.search(m.group(0)) else m.group(0), text)
+    out = _PAREN_RE.sub(
+        lambda m: "" if _CYRILLIC_RE.search(m.group(0)) else m.group(0), text
+    )
     if segments and _CYRILLIC_RE.search(out):
         parts = _SEGMENT_SPLIT_RE.split(out)
         keep = []
@@ -604,16 +726,37 @@ def normalize_vocab(item: Dict, language: str) -> List[str]:
         _set(item, "gender", "none", fixes, "gender_non_noun")
     if pos and pos not in PLURAL_POS and (item.get("plural") or "").strip():
         _set(item, "plural", "", fixes, "plural_non_noun")
-    if language == "French" and pos == "noun" and item.get("gender") in (None, "none", "neuter"):
+    if (
+        language == "French"
+        and pos == "noun"
+        and item.get("gender") in (None, "none", "neuter")
+    ):
         art = fold(item.get("display_form") or "").split(" ")[0]
-        g = {"le": "masculine", "un": "masculine", "la": "feminine", "une": "feminine"}.get(art)
+        g = {
+            "le": "masculine",
+            "un": "masculine",
+            "la": "feminine",
+            "une": "feminine",
+        }.get(art)
         if g:
             _set(item, "gender", g, fixes, "gender_from_article")
     if item.get("english"):
-        _set(item, "english", strip_cyrillic_asides(item["english"]), fixes, "gloss_asides")
+        _set(
+            item,
+            "english",
+            strip_cyrillic_asides(item["english"]),
+            fixes,
+            "gloss_asides",
+        )
     for key in ("example_sentence", "example_translation"):
         if item.get(key):
-            _set(item, key, trim_sentences(item[key], EXAMPLE_MAX_WORDS, first_only=True), fixes, "trimmed")
+            _set(
+                item,
+                key,
+                trim_sentences(item[key], EXAMPLE_MAX_WORDS, first_only=True),
+                fixes,
+                "trimmed",
+            )
     return fixes
 
 
@@ -629,10 +772,18 @@ def normalize_exercise(exercise_type: str, item: Dict, language: str) -> List[st
         merged: List[Dict] = []
         for t in turns:
             # Same speaker twice in a row: one turn split in two -> merge it back.
-            if merged and fold(t.get("speaker", "")) == fold(merged[-1].get("speaker", "")) and fold(t.get("speaker", "")):
+            if (
+                merged
+                and fold(t.get("speaker", "")) == fold(merged[-1].get("speaker", ""))
+                and fold(t.get("speaker", ""))
+            ):
                 prev = merged[-1]
-                prev["message"] = f"{prev.get('message', '').strip()} {t.get('message', '').strip()}".strip()
-                prev["english"] = f"{prev.get('english', '').strip()} {t.get('english', '').strip()}".strip()
+                prev["message"] = (
+                    f"{prev.get('message', '').strip()} {t.get('message', '').strip()}".strip()
+                )
+                prev["english"] = (
+                    f"{prev.get('english', '').strip()} {t.get('english', '').strip()}".strip()
+                )
                 continue
             merged.append(dict(t))
         if len(merged) != len(turns) and len(merged) >= 4:
@@ -642,24 +793,56 @@ def normalize_exercise(exercise_type: str, item: Dict, language: str) -> List[st
             if uk and t.get("message"):
                 _set(t, "message", fix_homoglyphs(t["message"]), fixes, "homoglyphs")
             if t.get("english"):
-                _set(t, "english", strip_cyrillic_asides(t["english"], segments=False), fixes, "english_asides")
+                _set(
+                    t,
+                    "english",
+                    strip_cyrillic_asides(t["english"], segments=False),
+                    fixes,
+                    "english_asides",
+                )
     elif exercise_type == "translations":
         if uk and item.get("target"):
             _set(item, "target", fix_homoglyphs(item["target"]), fixes, "homoglyphs")
         if item.get("english"):
-            _set(item, "english", strip_cyrillic_asides(item["english"], segments=False), fixes, "english_asides")
+            _set(
+                item,
+                "english",
+                strip_cyrillic_asides(item["english"], segments=False),
+                fixes,
+                "english_asides",
+            )
     elif exercise_type == "fill_in_blank":
         if uk:
             for key in ("full_sentence", "answer", "distractor_1", "distractor_2"):
                 if item.get(key):
                     _set(item, key, fix_homoglyphs(item[key]), fixes, "homoglyphs")
-        sentence, answer = item.get("full_sentence") or "", (item.get("answer") or "").strip()
+        sentence, answer = (
+            item.get("full_sentence") or "",
+            (item.get("answer") or "").strip(),
+        )
         blanks = re.findall(r"_+", sentence)
         # The model returned the blanked sentence: put the answer back in.
-        if len(blanks) == 1 and answer and "_" not in answer and not _occurrences(sentence, answer):
-            _set(item, "full_sentence", re.sub(r"_+", lambda m: answer, sentence, count=1), fixes, "blank_filled")
+        if (
+            len(blanks) == 1
+            and answer
+            and "_" not in answer
+            and not _occurrences(sentence, answer)
+        ):
+            _set(
+                item,
+                "full_sentence",
+                re.sub(r"_+", lambda m: answer, sentence, count=1),
+                fixes,
+                "blank_filled",
+            )
         if item.get("translation"):
-            _set(item, "translation", strip_cyrillic_asides(item["translation"], segments=False), fixes, "english_asides")
+            _set(
+                item,
+                "translation",
+                strip_cyrillic_asides(item["translation"], segments=False),
+                fixes,
+                "english_asides",
+            )
     return fixes
 
 
@@ -673,12 +856,42 @@ def normalize_item(exercise_type: str, item: Dict, language: str) -> List[str]:
 # Ukrainian transliteration (official national system, KMU resolution 55/2010)
 # --------------------------------------------------------------------------
 _UK_TRANSLIT = {
-    "а": "a", "б": "b", "в": "v", "г": "h", "ґ": "g", "д": "d", "е": "e",
-    "є": ("ye", "ie"), "ж": "zh", "з": "z", "и": "y", "і": "i", "ї": ("yi", "i"),
-    "й": ("y", "i"), "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p",
-    "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts",
-    "ч": "ch", "ш": "sh", "щ": "shch", "ь": "", "ю": ("yu", "iu"), "я": ("ya", "ia"),
-    "'": "", "’": "", "ʼ": "",
+    "а": "a",
+    "б": "b",
+    "в": "v",
+    "г": "h",
+    "ґ": "g",
+    "д": "d",
+    "е": "e",
+    "є": ("ye", "ie"),
+    "ж": "zh",
+    "з": "z",
+    "и": "y",
+    "і": "i",
+    "ї": ("yi", "i"),
+    "й": ("y", "i"),
+    "к": "k",
+    "л": "l",
+    "м": "m",
+    "н": "n",
+    "о": "o",
+    "п": "p",
+    "р": "r",
+    "с": "s",
+    "т": "t",
+    "у": "u",
+    "ф": "f",
+    "х": "kh",
+    "ц": "ts",
+    "ч": "ch",
+    "ш": "sh",
+    "щ": "shch",
+    "ь": "",
+    "ю": ("yu", "iu"),
+    "я": ("ya", "ia"),
+    "'": "",
+    "’": "",
+    "ʼ": "",
 }
 
 

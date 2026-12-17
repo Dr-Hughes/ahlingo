@@ -87,7 +87,9 @@ class ContentStore:
         if row:
             self._ids[key] = row[0]
         else:
-            cur = self.conn.execute(f"INSERT INTO {table} ({column}) VALUES (?)", (value,))
+            cur = self.conn.execute(
+                f"INSERT INTO {table} ({column}) VALUES (?)", (value,)
+            )
             self._ids[key] = cur.lastrowid
         return self._ids[key]
 
@@ -97,7 +99,8 @@ class ContentStore:
             code = LANGUAGE_CODES.get(language)
             if code and ("code", lang_id) not in self._ids:
                 self.conn.execute(
-                    "UPDATE languages SET code = ? WHERE id = ? AND code IS NULL", (code, lang_id)
+                    "UPDATE languages SET code = ? WHERE id = ? AND code IS NULL",
+                    (code, lang_id),
                 )
                 self._ids[("code", lang_id)] = 1
             return (
@@ -130,7 +133,9 @@ class ContentStore:
                 ]
         return lessons
 
-    def done_lessons(self, language: str, level: str, topic: str, exercise_type: str) -> Set[int]:
+    def done_lessons(
+        self, language: str, level: str, topic: str, exercise_type: str
+    ) -> Set[int]:
         """Lesson numbers that already have an exercise of this type (for resume)."""
         lang_id, diff_id, topic_id = self.unit_ids(language, level, topic)
         with self.lock:
@@ -171,7 +176,10 @@ class ContentStore:
                 q = "SELECT x.language_2_content FROM translation_exercises x" + base
                 return [r[0] for r in self.conn.execute(q, params)]
             if exercise_type == "fill_in_blank":
-                q = "SELECT x.sentence, x.correct_answer FROM fill_in_blank_exercises x" + base
+                q = (
+                    "SELECT x.sentence, x.correct_answer FROM fill_in_blank_exercises x"
+                    + base
+                )
                 return [s.replace("_", a, 1) for s, a in self.conn.execute(q, params)]
             if exercise_type == "conversations":
                 q = (
@@ -196,7 +204,9 @@ class ContentStore:
         raise ValueError(exercise_type)
 
     # ---------------------------------------------------------------- writes
-    def save_lessons(self, language: str, level: str, topic: str, lessons: Sequence[Dict]) -> Dict[str, int]:
+    def save_lessons(
+        self, language: str, level: str, topic: str, lessons: Sequence[Dict]
+    ) -> Dict[str, int]:
         """Upsert lessons and their accepted vocabulary. Returns {lemma: vocabulary_id}."""
         lang_id, diff_id, topic_id = self.unit_ids(language, level, topic)
         vocab_ids: Dict[str, int] = {}
@@ -209,8 +219,14 @@ class ContentStore:
                     "ON CONFLICT(lesson_id) DO UPDATE SET title=excluded.title, "
                     "scenario=excluded.scenario, grammar_focus=excluded.grammar_focus",
                     (
-                        lid, lang_id, diff_id, topic_id, lesson["lesson_number"],
-                        lesson.get("title"), lesson.get("scenario"), lesson.get("grammar_focus"),
+                        lid,
+                        lang_id,
+                        diff_id,
+                        topic_id,
+                        lesson["lesson_number"],
+                        lesson.get("title"),
+                        lesson.get("scenario"),
+                        lesson.get("grammar_focus"),
                     ),
                 )
                 for v in lesson.get("vocabulary", []):
@@ -221,12 +237,25 @@ class ContentStore:
                         "example_translation, quality_score, dict_source, dict_verified, ipa) "
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
-                            lang_id, diff_id, topic_id, lid, v["lemma"], v["display_form"],
-                            v["english"], v.get("part_of_speech"),
-                            None if v.get("gender") in (None, "none") else v.get("gender"),
-                            v.get("plural") or None, v.get("stressed") or None,
-                            v.get("transliteration") or None, v.get("case_government") or None,
-                            v.get("example_sentence"), v.get("example_translation"),
+                            lang_id,
+                            diff_id,
+                            topic_id,
+                            lid,
+                            v["lemma"],
+                            v["display_form"],
+                            v["english"],
+                            v.get("part_of_speech"),
+                            (
+                                None
+                                if v.get("gender") in (None, "none")
+                                else v.get("gender")
+                            ),
+                            v.get("plural") or None,
+                            v.get("stressed") or None,
+                            v.get("transliteration") or None,
+                            v.get("case_government") or None,
+                            v.get("example_sentence"),
+                            v.get("example_translation"),
                             v.get("_score"),
                             v.get("_dict_source", v.get("dict_source")),
                             v.get("_dict_verified", v.get("dict_verified")),
@@ -239,7 +268,13 @@ class ContentStore:
                         row = conn.execute(
                             "SELECT id FROM vocabulary WHERE language_id=? AND difficulty_id=? "
                             "AND topic_id=? AND lemma=? AND part_of_speech IS ?",
-                            (lang_id, diff_id, topic_id, v["lemma"], v.get("part_of_speech")),
+                            (
+                                lang_id,
+                                diff_id,
+                                topic_id,
+                                v["lemma"],
+                                v.get("part_of_speech"),
+                            ),
                         ).fetchone()
                         if row:
                             vocab_ids[v["lemma"]] = row[0]
@@ -248,13 +283,25 @@ class ContentStore:
     def _vocab_lookup(self, conn, lesson_id: str) -> Dict[str, int]:
         out = {}
         for vid, lemma, display in conn.execute(
-            "SELECT id, lemma, display_form FROM vocabulary WHERE lesson_id=?", (lesson_id,)
+            "SELECT id, lemma, display_form FROM vocabulary WHERE lesson_id=?",
+            (lesson_id,),
         ):
             out[lemma.lower()] = vid
             out[display.lower()] = vid
         return out
 
-    def _insert_info(self, conn, unit_ids, language, level, topic, exercise_type, lesson_number, grammar_note, score) -> int:
+    def _insert_info(
+        self,
+        conn,
+        unit_ids,
+        language,
+        level,
+        topic,
+        exercise_type,
+        lesson_number,
+        grammar_note,
+        score,
+    ) -> int:
         lang_id, diff_id, topic_id = unit_ids
         lid = make_lesson_id(language, level, topic, lesson_number)
         name = f"{lid}-{STORED_TYPE[exercise_type]}-{uuid.uuid4().hex[:8]}"
@@ -263,8 +310,16 @@ class ContentStore:
             "exercise_type, lesson_id, has_been_validated, lesson_order, grammar_note, quality_score) "
             "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
-                name, topic_id, diff_id, lang_id, STORED_TYPE[exercise_type], lid,
-                1 if score is not None else 0, lesson_number, grammar_note, score,
+                name,
+                topic_id,
+                diff_id,
+                lang_id,
+                STORED_TYPE[exercise_type],
+                lid,
+                1 if score is not None else 0,
+                lesson_number,
+                grammar_note,
+                score,
             ),
         )
         return cur.lastrowid
@@ -291,8 +346,15 @@ class ContentStore:
                 item = entry.get("item", {})
                 score = entry.get("score")
                 ex_id = self._insert_info(
-                    conn, unit, language, level, topic, exercise_type, n,
-                    item.get("grammar_note"), score,
+                    conn,
+                    unit,
+                    language,
+                    level,
+                    topic,
+                    exercise_type,
+                    n,
+                    item.get("grammar_note"),
+                    score,
                 )
                 ids.append(ex_id)
                 linked: Set[int] = set()
@@ -301,7 +363,13 @@ class ContentStore:
                         conn.execute(
                             "INSERT INTO conversation_exercises (exercise_id, conversation_order, "
                             "speaker, message, english_translation) VALUES (?,?,?,?,?)",
-                            (ex_id, order, turn["speaker"], turn["message"], turn.get("english")),
+                            (
+                                ex_id,
+                                order,
+                                turn["speaker"],
+                                turn["message"],
+                                turn.get("english"),
+                            ),
                         )
                     conn.execute(
                         "INSERT INTO conversation_summaries (exercise_id, summary) VALUES (?,?)",
@@ -320,9 +388,16 @@ class ContentStore:
                         "incorrect_1, incorrect_2, blank_position, translation, explanation, "
                         "why_wrong_1, why_wrong_2) VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (
-                            ex_id, row["sentence"], row["correct_answer"], row["incorrect_1"],
-                            row["incorrect_2"], row["blank_position"], row["translation"],
-                            row.get("explanation"), row.get("why_wrong_1"), row.get("why_wrong_2"),
+                            ex_id,
+                            row["sentence"],
+                            row["correct_answer"],
+                            row["incorrect_1"],
+                            row["incorrect_2"],
+                            row["blank_position"],
+                            row["translation"],
+                            row.get("explanation"),
+                            row.get("why_wrong_1"),
+                            row.get("why_wrong_2"),
                         ),
                     )
                 elif exercise_type == "pairs":
@@ -332,8 +407,13 @@ class ContentStore:
                             "language_1_content, language_2_content, language_2_stressed, "
                             "language_2_transliteration, vocabulary_id) VALUES (?,?,?,?,?,?,?,?)",
                             (
-                                ex_id, "English", language, v["english"], v["display_form"],
-                                v.get("stressed") or None, v.get("transliteration") or None,
+                                ex_id,
+                                "English",
+                                language,
+                                v["english"],
+                                v["display_form"],
+                                v.get("stressed") or None,
+                                v.get("transliteration") or None,
                                 v.get("id"),
                             ),
                         )
@@ -343,7 +423,9 @@ class ContentStore:
                     raise ValueError(exercise_type)
 
                 if exercise_type != "pairs":
-                    lookup = self._vocab_lookup(conn, make_lesson_id(language, level, topic, n))
+                    lookup = self._vocab_lookup(
+                        conn, make_lesson_id(language, level, topic, n)
+                    )
                     for lemma in item.get("vocabulary_used") or []:
                         vid = lookup.get(str(lemma).lower().strip())
                         if vid:

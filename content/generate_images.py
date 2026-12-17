@@ -106,7 +106,9 @@ class ImageContentGenerator:
         settings = load_llm_settings(
             self.config, "generation", overrides={"model": self.generation_model}
         )
-        self.model = LLMClient(settings=settings, debug=self.debug, no_think=self.no_think)
+        self.model = LLMClient(
+            settings=settings, debug=self.debug, no_think=self.no_think
+        )
         self.model.verify_model()
         print(f"  Model ready: {self.model.model}", flush=True)
 

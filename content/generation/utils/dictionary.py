@@ -52,11 +52,23 @@ SOURCE_NAME = "en.wiktionary"
 
 # kaikki POS -> our PartOfSpeech
 POS_MAP = {
-    "noun": "noun", "verb": "verb", "adj": "adjective", "adv": "adverb",
-    "pron": "pronoun", "prep": "preposition", "postp": "preposition",
-    "conj": "conjunction", "num": "numeral", "phrase": "phrase",
-    "prep_phrase": "phrase", "intj": "phrase", "proverb": "phrase",
-    "particle": "other", "det": "other", "article": "other", "name": "other",
+    "noun": "noun",
+    "verb": "verb",
+    "adj": "adjective",
+    "adv": "adverb",
+    "pron": "pronoun",
+    "prep": "preposition",
+    "postp": "preposition",
+    "conj": "conjunction",
+    "num": "numeral",
+    "phrase": "phrase",
+    "prep_phrase": "phrase",
+    "intj": "phrase",
+    "proverb": "phrase",
+    "particle": "other",
+    "det": "other",
+    "article": "other",
+    "name": "other",
 }
 GENDER_TAGS = {"masculine": "masculine", "feminine": "feminine", "neuter": "neuter"}
 
@@ -64,36 +76,120 @@ GENDER_TAGS = {"masculine": "masculine", "feminine": "feminine", "neuter": "neut
 # adding a language means adding (optionally) one entry here.
 LANGUAGE_PROFILES: Dict[str, Dict] = {
     "fr": {
-        "articles": {"le ": "masculine", "la ": "feminine", "l'": None, "les ": None,
-                     "un ": "masculine", "une ": "feminine", "des ": None, "du ": "masculine",
-                     "de la ": "feminine", "de l'": None},
-        "article_for_gender": {("le ", "masculine"): "la ", ("la ", "feminine"): "le ",
-                               ("un ", "masculine"): "une ", ("une ", "feminine"): "un "},
+        "articles": {
+            "le ": "masculine",
+            "la ": "feminine",
+            "l'": None,
+            "les ": None,
+            "un ": "masculine",
+            "une ": "feminine",
+            "des ": None,
+            "du ": "masculine",
+            "de la ": "feminine",
+            "de l'": None,
+        },
+        "article_for_gender": {
+            ("le ", "masculine"): "la ",
+            ("la ", "feminine"): "le ",
+            ("un ", "masculine"): "une ",
+            ("une ", "feminine"): "un ",
+        },
         "reflexive": ["se ", "s'"],
         "plural_article": "les ",
         "plural_articles": ["les ", "des "],
     },
-    "es": {"articles": {"el ": "masculine", "la ": "feminine", "los ": "masculine",
-                        "las ": "feminine", "un ": "masculine", "una ": "feminine"},
-           "reflexive": [], "plural_article": {"masculine": "los ", "feminine": "las "}},
-    "it": {"articles": {"il ": "masculine", "lo ": "masculine", "la ": "feminine", "l'": None,
-                        "i ": "masculine", "gli ": "masculine", "le ": "feminine",
-                        "un ": "masculine", "uno ": "masculine", "una ": "feminine", "un'": "feminine"},
-           "reflexive": []},
-    "de": {"articles": {"der ": "masculine", "die ": None, "das ": "neuter",
-                        "ein ": None, "eine ": "feminine"},
-           "reflexive": ["sich "], "plural_article": "die ", "plural_articles": ["die "]},
-    "pt": {"articles": {"o ": "masculine", "a ": "feminine", "os ": "masculine", "as ": "feminine",
-                        "um ": "masculine", "uma ": "feminine"},
-           "reflexive": []},
+    "es": {
+        "articles": {
+            "el ": "masculine",
+            "la ": "feminine",
+            "los ": "masculine",
+            "las ": "feminine",
+            "un ": "masculine",
+            "una ": "feminine",
+        },
+        "reflexive": [],
+        "plural_article": {"masculine": "los ", "feminine": "las "},
+    },
+    "it": {
+        "articles": {
+            "il ": "masculine",
+            "lo ": "masculine",
+            "la ": "feminine",
+            "l'": None,
+            "i ": "masculine",
+            "gli ": "masculine",
+            "le ": "feminine",
+            "un ": "masculine",
+            "uno ": "masculine",
+            "una ": "feminine",
+            "un'": "feminine",
+        },
+        "reflexive": [],
+    },
+    "de": {
+        "articles": {
+            "der ": "masculine",
+            "die ": None,
+            "das ": "neuter",
+            "ein ": None,
+            "eine ": "feminine",
+        },
+        "reflexive": ["sich "],
+        "plural_article": "die ",
+        "plural_articles": ["die "],
+    },
+    "pt": {
+        "articles": {
+            "o ": "masculine",
+            "a ": "feminine",
+            "os ": "masculine",
+            "as ": "feminine",
+            "um ": "masculine",
+            "uma ": "feminine",
+        },
+        "reflexive": [],
+    },
     "uk": {"articles": {}, "reflexive": []},
 }
 
 _STOP = {
-    "a", "an", "the", "to", "of", "be", "or", "and", "in", "on", "at", "for", "with",
-    "by", "from", "as", "someone", "something", "oneself", "sb", "sth", "etc",
-    "is", "it", "its", "into", "up", "out", "some", "any", "very", "not",
-    "kind", "type", "used", "especially", "usually",
+    "a",
+    "an",
+    "the",
+    "to",
+    "of",
+    "be",
+    "or",
+    "and",
+    "in",
+    "on",
+    "at",
+    "for",
+    "with",
+    "by",
+    "from",
+    "as",
+    "someone",
+    "something",
+    "oneself",
+    "sb",
+    "sth",
+    "etc",
+    "is",
+    "it",
+    "its",
+    "into",
+    "up",
+    "out",
+    "some",
+    "any",
+    "very",
+    "not",
+    "kind",
+    "type",
+    "used",
+    "especially",
+    "usually",
 }
 _EN_WORD = re.compile(r"[a-z]+")
 
@@ -102,7 +198,9 @@ _EN_WORD = re.compile(r"[a-z]+")
 # Normalisation
 # --------------------------------------------------------------------------
 def strip_stress(text: str) -> str:
-    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text or "").replace(STRESS, ""))
+    return unicodedata.normalize(
+        "NFC", unicodedata.normalize("NFC", text or "").replace(STRESS, "")
+    )
 
 
 def key_of(text: str) -> str:
@@ -120,10 +218,24 @@ def _stem(w: str) -> str:
 
 
 # British -> American spellings and a few near-synonyms that glosses use interchangeably.
-_EN_SYNONYMS = {"cheque": "check", "grey": "gray", "dinner": "supper", "bill": "check",
-                "receipt": "check", "underground": "subway", "metro": "subway", "lorry": "truck",
-                "flat": "apartment", "shop": "store", "chemist": "pharmacy", "petrol": "gasoline",
-                "queue": "line", "autumn": "fall", "ticket": "ticket", "cafe": "café"}
+_EN_SYNONYMS = {
+    "cheque": "check",
+    "grey": "gray",
+    "dinner": "supper",
+    "bill": "check",
+    "receipt": "check",
+    "underground": "subway",
+    "metro": "subway",
+    "lorry": "truck",
+    "flat": "apartment",
+    "shop": "store",
+    "chemist": "pharmacy",
+    "petrol": "gasoline",
+    "queue": "line",
+    "autumn": "fall",
+    "ticket": "ticket",
+    "cafe": "café",
+}
 
 
 def _en_norm(w: str) -> str:
@@ -136,7 +248,11 @@ def _en_norm(w: str) -> str:
 
 
 def _en_words(text: str) -> Set[str]:
-    return {_en_norm(w) for w in _EN_WORD.findall((text or "").lower()) if w not in _STOP and len(w) > 1}
+    return {
+        _en_norm(w)
+        for w in _EN_WORD.findall((text or "").lower())
+        if w not in _STOP and len(w) > 1
+    }
 
 
 def gloss_words(text: str) -> Set[str]:
@@ -175,7 +291,9 @@ def single_stress_variants(stressed: str) -> List[str]:
         idx = [i for i, ch in enumerate(w) if ch == STRESS]
         opts = []
         for keep in idx:
-            opts.append("".join(ch for i, ch in enumerate(w) if ch != STRESS or i == keep))
+            opts.append(
+                "".join(ch for i, ch in enumerate(w) if ch != STRESS or i == keep)
+            )
         options.append(opts)
     out = [""]
     for opts in options:
@@ -210,7 +328,13 @@ CREATE TABLE IF NOT EXISTS forms (
 CREATE INDEX IF NOT EXISTS idx_forms_key ON forms (key);
 """
 
-_SKIP_FORM_TAGS = {"romanization", "table-tags", "inflection-template", "class", "transliteration"}
+_SKIP_FORM_TAGS = {
+    "romanization",
+    "table-tags",
+    "inflection-template",
+    "class",
+    "transliteration",
+}
 
 
 def _is_form_of(sense: Dict) -> bool:
@@ -220,7 +344,8 @@ def _is_form_of(sense: Dict) -> bool:
 
 def _gender(entry: Dict) -> Optional[str]:
     """Gender from the headword (canonical form tags / head line), falling back to
-    sense tags. A sense tagged 'plural-only, usually' does not make the noun plural-only."""
+    sense tags. A sense tagged 'plural-only, usually' does not make the noun plural-only.
+    """
     head: Set[str] = set()
     for f in entry.get("forms") or []:
         if "canonical" in (f.get("tags") or []):
@@ -237,15 +362,21 @@ def _gender(entry: Dict) -> Optional[str]:
             head.add("plural-only")
     senses = entry.get("senses") or []
     sense_tags = [set(s.get("tags") or []) for s in senses]
-    if "plural-only" in head or (sense_tags and all("plural-only" in t for t in sense_tags)):
+    if "plural-only" in head or (
+        sense_tags and all("plural-only" in t for t in sense_tags)
+    ):
         return "plural_only"
     genders = sorted({GENDER_TAGS[t] for t in head if t in GENDER_TAGS})
     if not genders:
-        genders = sorted({GENDER_TAGS[t] for ts in sense_tags for t in ts if t in GENDER_TAGS})
+        genders = sorted(
+            {GENDER_TAGS[t] for ts in sense_tags for t in ts if t in GENDER_TAGS}
+        )
     return ",".join(genders) or None
 
 
-def _all_forms(forms: List[Dict], want: Set[str], avoid: Set[str] = frozenset()) -> List[str]:
+def _all_forms(
+    forms: List[Dict], want: Set[str], avoid: Set[str] = frozenset()
+) -> List[str]:
     out: List[str] = []
     for f in forms:
         tags = set(f.get("tags") or [])
@@ -256,7 +387,9 @@ def _all_forms(forms: List[Dict], want: Set[str], avoid: Set[str] = frozenset())
     return out
 
 
-def _pick_form(forms: List[Dict], want: Set[str], avoid: Set[str] = frozenset()) -> Optional[str]:
+def _pick_form(
+    forms: List[Dict], want: Set[str], avoid: Set[str] = frozenset()
+) -> Optional[str]:
     for f in forms:
         tags = set(f.get("tags") or [])
         if want <= tags and not (tags & avoid) and not (tags & _SKIP_FORM_TAGS):
@@ -270,7 +403,16 @@ def parse_entry(entry: Dict) -> Optional[Dict]:
     """Reduce one kaikki entry to the compact record we store (None = skip)."""
     word = (entry.get("word") or "").strip()
     raw_pos = entry.get("pos") or ""
-    if not word or raw_pos in ("character", "symbol", "letter", "suffix", "prefix", "infix", "affix", "root"):
+    if not word or raw_pos in (
+        "character",
+        "symbol",
+        "letter",
+        "suffix",
+        "prefix",
+        "infix",
+        "affix",
+        "root",
+    ):
         return None
     senses = [s for s in entry.get("senses") or [] if not _is_form_of(s)]
     glosses: List[str] = []
@@ -287,17 +429,33 @@ def parse_entry(entry: Dict) -> Optional[Dict]:
     plural = genitive = None
     if pos == "noun":
         plurals = _all_forms(forms, {"nominative", "plural"}) or _all_forms(
-            forms, {"plural"}, avoid={"genitive", "dative", "accusative", "instrumental",
-                                      "locative", "vocative", "diminutive", "augmentative",
-                                      "feminine", "masculine"})
-        plural = "|".join(plurals[:4]) or None  # alternatives separated by '|' 
+            forms,
+            {"plural"},
+            avoid={
+                "genitive",
+                "dative",
+                "accusative",
+                "instrumental",
+                "locative",
+                "vocative",
+                "diminutive",
+                "augmentative",
+                "feminine",
+                "masculine",
+            },
+        )
+        plural = "|".join(plurals[:4]) or None  # alternatives separated by '|'
         genitive = _pick_form(forms, {"genitive", "singular"}) or _pick_form(
-            forms, {"genitive"}, avoid={"plural"})
+            forms, {"genitive"}, avoid={"plural"}
+        )
     ipa = next((s["ipa"] for s in entry.get("sounds") or [] if s.get("ipa")), None)
     stressed_forms = set()
     for f in forms:
         form = (f.get("form") or "").strip()
-        if STRESS in unicodedata.normalize("NFC", form) and not set(f.get("tags") or []) & _SKIP_FORM_TAGS:
+        if (
+            STRESS in unicodedata.normalize("NFC", form)
+            and not set(f.get("tags") or []) & _SKIP_FORM_TAGS
+        ):
             stressed_forms.add(unicodedata.normalize("NFC", form))
     if STRESS in canonical:
         stressed_forms.add(unicodedata.normalize("NFC", canonical))
@@ -322,7 +480,9 @@ def _open_text(path: str):
     return open(path, "r", encoding="utf-8")
 
 
-def build_index(input_path: str, out_path: str, lang_code: str, source_url: str = "") -> Dict[str, int]:
+def build_index(
+    input_path: str, out_path: str, lang_code: str, source_url: str = ""
+) -> Dict[str, int]:
     """Build ``out_path`` (SQLite) from a kaikki per-language JSONL(.gz) extract."""
     out = Path(out_path).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -349,13 +509,25 @@ def build_index(input_path: str, out_path: str, lang_code: str, source_url: str 
             cur = conn.execute(
                 "INSERT INTO entries (key, word, pos, raw_pos, canonical, gender, plural, genitive, ipa, glosses)"
                 " VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (rec["key"], rec["word"], rec["pos"], rec["raw_pos"], rec["canonical"], rec["gender"],
-                 rec["plural"], rec["genitive"], rec["ipa"], json.dumps(rec["glosses"], ensure_ascii=False)),
+                (
+                    rec["key"],
+                    rec["word"],
+                    rec["pos"],
+                    rec["raw_pos"],
+                    rec["canonical"],
+                    rec["gender"],
+                    rec["plural"],
+                    rec["genitive"],
+                    rec["ipa"],
+                    json.dumps(rec["glosses"], ensure_ascii=False),
+                ),
             )
             n_entries += 1
             for form in rec["stressed_forms"]:
-                conn.execute("INSERT INTO forms (key, stressed, entry_id) VALUES (?,?,?)",
-                             (key_of(form), form, cur.lastrowid))
+                conn.execute(
+                    "INSERT INTO forms (key, stressed, entry_id) VALUES (?,?,?)",
+                    (key_of(form), form, cur.lastrowid),
+                )
                 n_forms += 1
     meta = {
         "source": SOURCE_NAME,
@@ -366,7 +538,9 @@ def build_index(input_path: str, out_path: str, lang_code: str, source_url: str 
         "license": "CC BY-SA 4.0 (Wiktionary, via kaikki.org)",
         "entries": str(n_entries),
     }
-    conn.executemany("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", meta.items())
+    conn.executemany(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", meta.items()
+    )
     conn.commit()
     conn.execute("VACUUM")
     conn.close()
@@ -392,10 +566,12 @@ class Entry:
 @dataclass
 class EnrichResult:
     found: bool = False
-    verified: bool = False          # entry found AND gloss matches -> fields applied
+    verified: bool = False  # entry found AND gloss matches -> fields applied
     headword: Optional[str] = None
-    changes: Dict[str, Tuple] = field(default_factory=dict)   # field -> (old, new)
-    disagreements: Dict[str, Tuple] = field(default_factory=dict)  # not applied (ambiguous)
+    changes: Dict[str, Tuple] = field(default_factory=dict)  # field -> (old, new)
+    disagreements: Dict[str, Tuple] = field(
+        default_factory=dict
+    )  # not applied (ambiguous)
     note: str = ""
 
 
@@ -405,30 +581,45 @@ class Dictionary:
     def __init__(self, path: str, lang_code: str):
         self.path = str(Path(path).expanduser())
         self.lang_code = lang_code
-        self.profile = LANGUAGE_PROFILES.get(lang_code, {"articles": {}, "reflexive": []})
+        self.profile = LANGUAGE_PROFILES.get(
+            lang_code, {"articles": {}, "reflexive": []}
+        )
         self._local = threading.local()
         meta = dict(self._conn().execute("SELECT key, value FROM meta").fetchall())
         self.version = meta.get("built_at", "")
         self.source = f"{SOURCE_NAME}:{meta.get('built_at', '')}"
-        self.marks_stress = bool(self._conn().execute("SELECT 1 FROM forms LIMIT 1").fetchone())
+        self.marks_stress = bool(
+            self._conn().execute("SELECT 1 FROM forms LIMIT 1").fetchone()
+        )
 
     def _conn(self) -> sqlite3.Connection:
         c = getattr(self._local, "conn", None)
         if c is None:
-            c = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
+            c = sqlite3.connect(
+                f"file:{self.path}?mode=ro", uri=True, check_same_thread=False
+            )
             self._local.conn = c
         return c
 
     # ------------------------------------------------------------ raw lookups
     def entries(self, text: str) -> List[Entry]:
-        rows = self._conn().execute(
-            "SELECT word, pos, canonical, gender, plural, genitive, ipa, glosses FROM entries WHERE key = ?",
-            (key_of(text),),
-        ).fetchall()
-        return [Entry(r[0], r[1], r[2], r[3], r[4], r[5], r[6], json.loads(r[7])) for r in rows]
+        rows = (
+            self._conn()
+            .execute(
+                "SELECT word, pos, canonical, gender, plural, genitive, ipa, glosses FROM entries WHERE key = ?",
+                (key_of(text),),
+            )
+            .fetchall()
+        )
+        return [
+            Entry(r[0], r[1], r[2], r[3], r[4], r[5], r[6], json.loads(r[7]))
+            for r in rows
+        ]
 
     def stressed_forms(self, word: str) -> Set[str]:
-        rows = self._conn().execute("SELECT DISTINCT stressed FROM forms WHERE key = ?", (key_of(word),))
+        rows = self._conn().execute(
+            "SELECT DISTINCT stressed FROM forms WHERE key = ?", (key_of(word),)
+        )
         return {r[0] for r in rows}
 
     # ------------------------------------------------------------ helpers
@@ -437,7 +628,7 @@ class Dictionary:
         low = key_of(display)
         for art in sorted(self.profile.get("articles", {}), key=len, reverse=True):
             if low.startswith(art) and len(low) > len(art):
-                return display[: len(art)], display[len(art):].strip()
+                return display[: len(art)], display[len(art) :].strip()
         return "", display.strip()
 
     def candidate_keys(self, item: Dict) -> List[str]:
@@ -450,7 +641,7 @@ class Dictionary:
         for refl in self.profile.get("reflexive", []):
             for k in list(keys):
                 if key_of(k).startswith(refl):
-                    keys.append(k[len(refl):].strip())
+                    keys.append(k[len(refl) :].strip())
         out = []
         for k in keys:
             if k and key_of(k) not in [key_of(x) for x in out]:
@@ -507,7 +698,11 @@ class Dictionary:
         english = item.get("english") or ""
         display = item.get("display_form") or ""
         if not cands:
-            if pos == "noun" and self.profile.get("articles") and " " in display.strip():
+            if (
+                pos == "noun"
+                and self.profile.get("articles")
+                and " " in display.strip()
+            ):
                 self._head_noun(item, res, apply)
                 return res
             # Multi-word Ukrainian-style phrases: stress can still be composed.
@@ -524,7 +719,9 @@ class Dictionary:
                     item.setdefault("_dict_fields", []).append("stressed")
             return res
         res.found = True
-        same_pos = [e for e in cands if e.pos == pos] or ([e for e in cands if e.pos == "phrase"] if pos == "phrase" else [])
+        same_pos = [e for e in cands if e.pos == pos] or (
+            [e for e in cands if e.pos == "phrase"] if pos == "phrase" else []
+        )
         pool = same_pos or cands
         matching = [e for e in pool if gloss_matches(english, e.glosses)]
         if not matching and same_pos:
@@ -537,7 +734,12 @@ class Dictionary:
             item["_dict_verified"] = 0
             res.note = "gloss matches no sense"
             pool_vals = {e.canonical for e in pool}
-            if len(pool_vals) == 1 and self.marks_stress and matched_key and key_of(matched_key) == key_of(display):
+            if (
+                len(pool_vals) == 1
+                and self.marks_stress
+                and matched_key
+                and key_of(matched_key) == key_of(display)
+            ):
                 self._apply_stress(item, list(pool_vals), res, apply)
             return res
         item["_dict_verified"] = 1
@@ -586,7 +788,12 @@ class Dictionary:
                 if self._check_genitive(item, gens.pop(), res, apply):
                     fields.append("case_government")
         ipa = next((e.ipa for e in matching if e.ipa), None)
-        if ipa and not item.get("_ipa") and matched_key and key_of(matched_key) == key_of(self.split_article(display)[1]):
+        if (
+            ipa
+            and not item.get("_ipa")
+            and matched_key
+            and key_of(matched_key) == key_of(self.split_article(display)[1])
+        ):
             item["_ipa"] = ipa
         item["_dict_fields"] = sorted(set(item.get("_dict_fields", []) + fields))
         return res
@@ -619,13 +826,17 @@ class Dictionary:
             self._fix_article(item, allowed[0], res, apply)
         item["_dict_fields"] = sorted(set(item.get("_dict_fields", []) + ["gender"]))
 
-    def _apply_stress(self, item: Dict, options: List[str], res: EnrichResult, apply: bool) -> bool:
+    def _apply_stress(
+        self, item: Dict, options: List[str], res: EnrichResult, apply: bool
+    ) -> bool:
         display = (item.get("display_form") or "").strip()
         old = item.get("stressed") or ""
         variants: List[str] = []
         for o in options:
             variants += single_stress_variants(o)
-        variants = [_match_case(v, display) for v in variants if key_of(v) == key_of(display)]
+        variants = [
+            _match_case(v, display) for v in variants if key_of(v) == key_of(display)
+        ]
         if not variants:
             return False
         norm_old = unicodedata.normalize("NFC", old)
@@ -643,7 +854,9 @@ class Dictionary:
             item["stressed"] = new
         return True
 
-    def _apply_plural(self, item: Dict, dict_plurals: List[str], res: EnrichResult, apply: bool) -> bool:
+    def _apply_plural(
+        self, item: Dict, dict_plurals: List[str], res: EnrichResult, apply: bool
+    ) -> bool:
         """Replace a wrong plural with the dictionary's. Empty plurals are left
         empty (dictionaries list plurals for mass nouns: 'les argents');
         placeholders such as '—' or 'none' are cleared. True if the stored
@@ -672,7 +885,11 @@ class Dictionary:
         if not pa:
             return ""
         arts = self.profile.get("articles", {})
-        ak = key_of(old_article) + ("" if old_article.endswith("'") else " ") if old_article else ""
+        ak = (
+            key_of(old_article) + ("" if old_article.endswith("'") else " ")
+            if old_article
+            else ""
+        )
         if isinstance(pa, dict):
             return pa.get(item.get("gender"), "")
         # keep an existing plural article ('des ' stays 'des '), otherwise the default
@@ -680,7 +897,9 @@ class Dictionary:
             return old_article if old_article.endswith(" ") else old_article + " "
         return pa
 
-    def _check_genitive(self, item: Dict, dict_gen: str, res: EnrichResult, apply: bool) -> bool:
+    def _check_genitive(
+        self, item: Dict, dict_gen: str, res: EnrichResult, apply: bool
+    ) -> bool:
         """Ukrainian-style noun notes 'gen. sg. <form>': correct the form from the dictionary."""
         note = item.get("case_government") or ""
         m = _GEN_NOTE.search(note)
@@ -689,7 +908,7 @@ class Dictionary:
             return False  # no form given ("gen. sg. after 'до'")
         if key_of(m.group(1)) == key_of(plain):
             return True
-        new = note[: m.start(1)] + plain + note[m.end(1):]
+        new = note[: m.start(1)] + plain + note[m.end(1) :]
         res.changes["case_government"] = (note, new)
         if apply:
             item["case_government"] = new
@@ -714,7 +933,24 @@ class Dictionary:
             item["display_form"] = new
 
 
-_PLACEHOLDERS = {"", "-", "—", "–", "none", "n/a", "na", "null", ",", "no plural", "/", "—.", "н/д", "немає", "нема", "-/-"}
+_PLACEHOLDERS = {
+    "",
+    "-",
+    "—",
+    "–",
+    "none",
+    "n/a",
+    "na",
+    "null",
+    ",",
+    "no plural",
+    "/",
+    "—.",
+    "н/д",
+    "немає",
+    "нема",
+    "-/-",
+}
 _GEN_NOTE = re.compile(r"gen\.?\s*sg\.?\s*:?\s*([^\s;,.()]+)", re.IGNORECASE)
 _VOWELS = set("aeiouyаеєиіїоуюяàâéèêëîïôûùüÿœæ")
 
@@ -733,10 +969,14 @@ _REG_LOCK = threading.Lock()
 
 
 def index_path(index_dir: str, lang_code: str) -> Path:
-    return Path(os.path.expanduser(index_dir or DEFAULT_INDEX_DIR)) / f"{lang_code}.sqlite"
+    return (
+        Path(os.path.expanduser(index_dir or DEFAULT_INDEX_DIR)) / f"{lang_code}.sqlite"
+    )
 
 
-def get_dictionary(lang_code: Optional[str], index_dir: Optional[str] = None) -> Optional[Dictionary]:
+def get_dictionary(
+    lang_code: Optional[str], index_dir: Optional[str] = None
+) -> Optional[Dictionary]:
     """The language's Dictionary, or None (with one warning) if no index is built."""
     if not lang_code:
         return None
@@ -748,12 +988,18 @@ def get_dictionary(lang_code: Optional[str], index_dir: Optional[str] = None) ->
                 try:
                     _REGISTRY[key] = Dictionary(str(path), lang_code)
                 except sqlite3.Error as exc:
-                    log.warning("dictionary index %s unusable (%s); continuing without it", path, exc)
+                    log.warning(
+                        "dictionary index %s unusable (%s); continuing without it",
+                        path,
+                        exc,
+                    )
                     _REGISTRY[key] = None
             else:
                 log.warning(
                     "no dictionary index for '%s' at %s; vocabulary is not dictionary-checked "
-                    "(build it with content/generation/utils/dictionary.py build)", lang_code, path,
+                    "(build it with content/generation/utils/dictionary.py build)",
+                    lang_code,
+                    path,
                 )
                 _REGISTRY[key] = None
         return _REGISTRY[key]
@@ -762,16 +1008,28 @@ def get_dictionary(lang_code: Optional[str], index_dir: Optional[str] = None) ->
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
-KAIKKI_URL = "https://kaikki.org/dictionary/{name}/kaikki.org-dictionary-{name}.jsonl.gz"
+KAIKKI_URL = (
+    "https://kaikki.org/dictionary/{name}/kaikki.org-dictionary-{name}.jsonl.gz"
+)
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Build / query the Wiktionary (kaikki.org) dictionary index")
+    p = argparse.ArgumentParser(
+        description="Build / query the Wiktionary (kaikki.org) dictionary index"
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build", help="Build <index-dir>/<lang>.sqlite from a kaikki JSONL(.gz) file")
-    b.add_argument("--lang", required=True, help="Language code as in languages.code, e.g. uk, fr")
-    b.add_argument("--input", required=True, help="kaikki.org per-language extract (.jsonl or .jsonl.gz), downloaded separately, e.g. "
-                   + KAIKKI_URL.format(name="Ukrainian"))
+    b = sub.add_parser(
+        "build", help="Build <index-dir>/<lang>.sqlite from a kaikki JSONL(.gz) file"
+    )
+    b.add_argument(
+        "--lang", required=True, help="Language code as in languages.code, e.g. uk, fr"
+    )
+    b.add_argument(
+        "--input",
+        required=True,
+        help="kaikki.org per-language extract (.jsonl or .jsonl.gz), downloaded separately, e.g. "
+        + KAIKKI_URL.format(name="Ukrainian"),
+    )
     b.add_argument("--index-dir", default=DEFAULT_INDEX_DIR)
     b.add_argument("--source-url", default="")
     q = sub.add_parser("lookup", help="Print the entries for a word")

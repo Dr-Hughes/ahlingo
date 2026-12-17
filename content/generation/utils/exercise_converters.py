@@ -80,14 +80,15 @@ class ConversationConverter(ExerciseConverter):
         threshold: float = 0.6,
     ) -> Tuple[bool, str]:
         """Check if conversation exercise is too similar to existing ones."""
-        new_summary = new_exercise.get(
-            "conversation_summary", new_exercise.get("summary", "")
-        ) or ""
+        new_summary = (
+            new_exercise.get("conversation_summary", new_exercise.get("summary", ""))
+            or ""
+        )
 
         for existing in existing_exercises:
-            existing_summary = existing.get(
-                "conversation_summary", existing.get("summary", "")
-            ) or ""
+            existing_summary = (
+                existing.get("conversation_summary", existing.get("summary", "")) or ""
+            )
             if not new_summary or not existing_summary:
                 continue
 

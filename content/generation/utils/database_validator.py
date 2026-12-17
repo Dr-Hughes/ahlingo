@@ -647,9 +647,7 @@ if __name__ == "__main__":
         default=50,
         help="Number of exercises per batch (default: 50)",
     )
-    parser.add_argument(
-        "--nothink", action="store_true", help="Disable model thinking"
-    )
+    parser.add_argument("--nothink", action="store_true", help="Disable model thinking")
     parser.add_argument(
         "--debug",
         action="store_true",

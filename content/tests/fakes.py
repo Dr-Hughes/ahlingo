@@ -8,10 +8,16 @@ from typing import Callable, Dict, List, Optional
 from generation.core.llm_client import LLMClient, LLMSettings
 
 
-def _response(content: Optional[str], tool_args: Optional[str] = None, finish: str = "stop"):
+def _response(
+    content: Optional[str], tool_args: Optional[str] = None, finish: str = "stop"
+):
     tool_calls = None
     if tool_args is not None:
-        tool_calls = [SimpleNamespace(function=SimpleNamespace(name="submit_result", arguments=tool_args))]
+        tool_calls = [
+            SimpleNamespace(
+                function=SimpleNamespace(name="submit_result", arguments=tool_args)
+            )
+        ]
     msg = SimpleNamespace(content=content, tool_calls=tool_calls)
     usage = SimpleNamespace(
         prompt_tokens=100,
@@ -19,7 +25,9 @@ def _response(content: Optional[str], tool_args: Optional[str] = None, finish: s
         completion_tokens_details=SimpleNamespace(reasoning_tokens=5),
         prompt_tokens_details=SimpleNamespace(cached_tokens=50),
     )
-    return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason=finish)], usage=usage)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=msg, finish_reason=finish)], usage=usage
+    )
 
 
 class FakeCompletions:
@@ -42,12 +50,16 @@ class FakeCompletions:
 
 
 def make_client(handler: Callable, models=("test-model",), **settings_kw) -> LLMClient:
-    settings = LLMSettings(base_url="http://fake/v1", api_key="x", model="test-model", **settings_kw)
+    settings = LLMSettings(
+        base_url="http://fake/v1", api_key="x", model="test-model", **settings_kw
+    )
     client = LLMClient(settings=settings)
     fake = FakeCompletions(handler)
     client.client = SimpleNamespace(
         chat=SimpleNamespace(completions=fake),
-        models=SimpleNamespace(list=lambda: SimpleNamespace(data=[SimpleNamespace(id=m) for m in models])),
+        models=SimpleNamespace(
+            list=lambda: SimpleNamespace(data=[SimpleNamespace(id=m) for m in models])
+        ),
     )
     client.fake = fake
     return client

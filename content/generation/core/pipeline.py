@@ -46,12 +46,21 @@ _STRESS_NOTE_RE = re.compile(
     r"stress|наголос|U\+0301|accent mark|case[\s_/-]*(?:/\s*aspect\s*)?(?:note|government)|aspect note|\bthe note\b",
     re.I,
 )
-_STAGE_RANK = {"check": 0, "grammar": 1, "validation": 2, "similarity": 3, "validation_error": 4}
+_STAGE_RANK = {
+    "check": 0,
+    "grammar": 1,
+    "validation": 2,
+    "similarity": 3,
+    "validation_error": 4,
+}
 
 
 def _issue_key(issues: Sequence[str]) -> Tuple[str, ...]:
     """Issues without quoted specifics, for 'same failure again' detection."""
-    return tuple(sorted(re.sub(r"'[^']*'|\d+", "_", i).strip().lower() for i in issues or []))
+    return tuple(
+        sorted(re.sub(r"'[^']*'|\d+", "_", i).strip().lower() for i in issues or [])
+    )
+
 
 EXERCISE_TYPES = ("pairs", "conversations", "translations", "fill_in_blank")
 GENERATED_TYPES = ("conversations", "translations", "fill_in_blank")
@@ -91,7 +100,9 @@ class PipelineSettings:
     temperatures: Dict[str, Optional[float]] = field(default_factory=dict)
     # Model-independent layers (off unless configured; see quality_layers.py)
     dictionary: DictionarySettings = field(default_factory=DictionarySettings)
-    languagetool: GrammarSettings = field(default_factory=lambda: GrammarSettings(enabled=False))
+    languagetool: GrammarSettings = field(
+        default_factory=lambda: GrammarSettings(enabled=False)
+    )
 
     @classmethod
     def from_config(cls, gs: Dict[str, Any]) -> "PipelineSettings":
@@ -119,12 +130,20 @@ class PipelineSettings:
             if gs.get(key) is not None:
                 setattr(s, attr, gs[key])
         if gs.get("batch_sizes"):
-            s.batch_sizes.update({k: int(v) for k, v in gs["batch_sizes"].items() if k != "comment"})
+            s.batch_sizes.update(
+                {k: int(v) for k, v in gs["batch_sizes"].items() if k != "comment"}
+            )
         temps = gs.get("exercise_temperatures") or {}
-        s.temperatures = {k: v for k, v in temps.items() if k != "comment" and v is not None}
+        s.temperatures = {
+            k: v for k, v in temps.items() if k != "comment" and v is not None
+        }
         s.dictionary = DictionarySettings.from_config(gs.get("dictionary"))
         lt = gs.get("languagetool")
-        s.languagetool = GrammarSettings.from_config(lt) if lt is not None else GrammarSettings(enabled=False)
+        s.languagetool = (
+            GrammarSettings.from_config(lt)
+            if lt is not None
+            else GrammarSettings(enabled=False)
+        )
         return s
 
 
@@ -196,7 +215,9 @@ class UnitPipeline:
         self.last_failed: List[Dict] = []
         self.accepted: Dict[str, List[Dict]] = defaultdict(list)
         self.spine: List[Dict] = []
-        self.quality = QualityLayers(language, settings.dictionary, settings.languagetool, store, self.stats)
+        self.quality = QualityLayers(
+            language, settings.dictionary, settings.languagetool, store, self.stats
+        )
 
     # ------------------------------------------------------------ helpers
     @property
@@ -207,7 +228,9 @@ class UnitPipeline:
         """Existing items: same topic first (for similarity), then level-wide (prompt)."""
         if self.store is None:
             return {"topic": [], "level": []}
-        same = self.store.existing_texts(self.language, self.level, exercise_type, self.topic)
+        same = self.store.existing_texts(
+            self.language, self.level, exercise_type, self.topic
+        )
         level_wide = self.store.existing_texts(self.language, self.level, exercise_type)
         seen = set(same)
         ordered = same + [t for t in level_wide if t not in seen]
@@ -231,7 +254,9 @@ class UnitPipeline:
 
     # ------------------------------------------------------------ core loop
     def _lesson(self, lesson_number) -> Optional[Dict]:
-        return next((l for l in self.spine if l["lesson_number"] == lesson_number), None)
+        return next(
+            (l for l in self.spine if l["lesson_number"] == lesson_number), None
+        )
 
     def _forgive_vocab_verdict(self, item: Dict, v: Verdict) -> Verdict:
         """A vocabulary word rejected ONLY over its stress mark / case note is kept
@@ -242,7 +267,11 @@ class UnitPipeline:
             return v
         if not own and not doubted:
             return v  # no reason given at all: keep the rejection
-        if not own and v.score is not None and v.score < self.s.validation_threshold - 2:
+        if (
+            not own
+            and v.score is not None
+            and v.score < self.s.validation_threshold - 2
+        ):
             return v
         flags = dict(v.flags)
         text = " ".join(own).lower()
@@ -253,8 +282,13 @@ class UnitPipeline:
         self.stats.inc("vocabulary.accepted_despite_stress_note")
         return Verdict(True, v.score, [], flags=flags)
 
-    def _prune(self, exercise_type: str, failed: List[Dict], accepted: List[Dict],
-               quota: Optional[Dict[int, int]]) -> List[Dict]:
+    def _prune(
+        self,
+        exercise_type: str,
+        failed: List[Dict],
+        accepted: List[Dict],
+        quota: Optional[Dict[int, int]],
+    ) -> List[Dict]:
         """With a per-lesson quota (vocabulary), only repair as many failed items as
         the lesson still needs; the rest are surplus (over-generated) and dropped."""
         if not quota:
@@ -273,16 +307,33 @@ class UnitPipeline:
                 self.stats.inc(f"{exercise_type}.surplus_dropped")
         return kept
 
-    def _repair(self, exercise_type: str, failed: List[Dict], prompt_existing: Sequence[str]) -> List[Dict]:
-        payload = [{"item": _public(f["item"]), "issues": f["issues"], "lesson_number": f["lesson_number"], "_key": f["item"]["_key"]} for f in failed]
+    def _repair(
+        self, exercise_type: str, failed: List[Dict], prompt_existing: Sequence[str]
+    ) -> List[Dict]:
+        payload = [
+            {
+                "item": _public(f["item"]),
+                "issues": f["issues"],
+                "lesson_number": f["lesson_number"],
+                "_key": f["item"]["_key"],
+            }
+            for f in failed
+        ]
         repaired: List[Dict] = []
         size = max(1, self.s.batch_sizes.get(exercise_type, 10))
         for start in range(0, len(payload), size):
             chunk = payload[start : start + size]
             out = gen.repair_items(
-                self.gen_client, exercise_type, self.language, self.level, self.topic,
-                self.spine, chunk, existing=prompt_existing,
-                thinking=self.s.thinking_generation, dedupe_limit=self.s.dedupe_prompt_limit,
+                self.gen_client,
+                exercise_type,
+                self.language,
+                self.level,
+                self.topic,
+                self.spine,
+                chunk,
+                existing=prompt_existing,
+                thinking=self.s.thinking_generation,
+                dedupe_limit=self.s.dedupe_prompt_limit,
                 on_record=self.stats.record(f"repair_{exercise_type}"),
             )
             if out is None:
@@ -292,7 +343,9 @@ class UnitPipeline:
                 repaired.append(new)
         return repaired
 
-    def _fresh(self, exercise_type: str, failed: List[Dict], prompt_existing: Sequence[str]) -> List[Dict]:
+    def _fresh(
+        self, exercise_type: str, failed: List[Dict], prompt_existing: Sequence[str]
+    ) -> List[Dict]:
         """Write brand-new items for failures that a repair did not fix (same issues twice)."""
         out: List[Dict] = []
         if not failed:
@@ -307,10 +360,18 @@ class UnitPipeline:
                 if lesson is None:
                     continue
                 items = gen.generate_lesson_vocab(
-                    self.gen_client, self.language, self.level, self.topic, self.spine, lesson, len(fs),
+                    self.gen_client,
+                    self.language,
+                    self.level,
+                    self.topic,
+                    self.spine,
+                    lesson,
+                    len(fs),
                     have=list(lesson.get("vocabulary") or []),
-                    existing_vocab=prompt_existing, thinking=self.s.thinking_generation,
-                    dedupe_limit=self.s.dedupe_prompt_limit, on_record=self.stats.record("fresh_vocabulary"),
+                    existing_vocab=prompt_existing,
+                    thinking=self.s.thinking_generation,
+                    dedupe_limit=self.s.dedupe_prompt_limit,
+                    on_record=self.stats.record("fresh_vocabulary"),
                     temperature=self.s.temperatures.get("vocabulary"),
                 )
                 for new, f in zip(items or [], fs):
@@ -322,9 +383,16 @@ class UnitPipeline:
         if not pairs:
             return out
         items = gen.generate_exercises(
-            self.gen_client, exercise_type, self.language, self.level, self.topic,
-            self.spine, [l for _, l in pairs], existing=prompt_existing,
-            thinking=self.s.thinking_generation, dedupe_limit=self.s.dedupe_prompt_limit,
+            self.gen_client,
+            exercise_type,
+            self.language,
+            self.level,
+            self.topic,
+            self.spine,
+            [l for _, l in pairs],
+            existing=prompt_existing,
+            thinking=self.s.thinking_generation,
+            dedupe_limit=self.s.dedupe_prompt_limit,
             on_record=self.stats.record(f"fresh_{exercise_type}"),
             temperature=self.s.temperatures.get(exercise_type),
         )
@@ -358,13 +426,24 @@ class UnitPipeline:
         finals: List[Dict] = []
 
         for rnd in range(self.s.repair_rounds + 1):
-            self.stats.inc(f"{exercise_type}.items_generated" if rnd == 0 else f"{exercise_type}.items_repaired", len(pending))
+            self.stats.inc(
+                (
+                    f"{exercise_type}.items_generated"
+                    if rnd == 0
+                    else f"{exercise_type}.items_repaired"
+                ),
+                len(pending),
+            )
             failed, survivors, rows = [], [], {}
             batch_sim = SimilarityIndex(exercise_type, self.s.similarity_threshold)
             for it in pending:
                 for fix in normalize_item(exercise_type, it, self.language):
                     self.stats.inc(f"{exercise_type}.autofix_{fix}")
-                dict_issues = self.quality.enrich_vocab(it) if exercise_type == "vocabulary" else []
+                dict_issues = (
+                    self.quality.enrich_vocab(it)
+                    if exercise_type == "vocabulary"
+                    else []
+                )
                 if exercise_type == "fill_in_blank":
                     issues, row = fill_in_blank_issues(it, self.language)
                     if row:
@@ -383,19 +462,31 @@ class UnitPipeline:
                     continue
                 dup = sim.check(it) or batch_sim.check(it)
                 if exercise_type == "vocabulary" and not dup:
-                    dup = sim.check_text(it.get("display_form", "")) or batch_sim.check_text(it.get("display_form", ""))
+                    dup = sim.check_text(
+                        it.get("display_form", "")
+                    ) or batch_sim.check_text(it.get("display_form", ""))
                 if exercise_type == "vocabulary" and self.language == "Ukrainian":
                     it["transliteration"] = transliterate_ukrainian(it["display_form"])
                 if dup:
                     self.stats.inc(f"{exercise_type}.similarity_failures")
-                    failed.append({"item": it, "issues": [dup + "; write something different"], "stage": "similarity"})
+                    failed.append(
+                        {
+                            "item": it,
+                            "issues": [dup + "; write something different"],
+                            "stage": "similarity",
+                        }
+                    )
                     continue
                 batch_sim.add(it)
                 survivors.append(it)
 
             if survivors and self.s.validate:
                 verdicts = validate_batch(
-                    self.val_client, exercise_type, self.language, self.level, self.topic,
+                    self.val_client,
+                    exercise_type,
+                    self.language,
+                    self.level,
+                    self.topic,
                     [_public(dict(it, **rows.get(id(it), {}))) for it in survivors],
                     threshold=self.s.validation_threshold,
                     require_unambiguous=self.s.require_unambiguous_fill_in_blank,
@@ -408,17 +499,28 @@ class UnitPipeline:
                 verdicts = [None] * len(survivors)
 
             for it, v in zip(survivors, verdicts):
-                if v is not None and not v.passed and not v.error and exercise_type == "vocabulary":
+                if (
+                    v is not None
+                    and not v.passed
+                    and not v.error
+                    and exercise_type == "vocabulary"
+                ):
                     v = self._forgive_vocab_verdict(it, v)
                 if v is None or v.passed:
                     it["_score"] = v.score if v else None
                     if v is not None and exercise_type == "vocabulary":
                         # Don't ship stress marks / case notes the reviewer doubts.
                         # ...unless the field comes from the dictionary.
-                        if v.flags.get("stress_correct") is False and not self.quality.protected(it, "stressed"):
+                        if v.flags.get(
+                            "stress_correct"
+                        ) is False and not self.quality.protected(it, "stressed"):
                             it["stressed"] = None
                             self.stats.inc("vocabulary.stress_dropped")
-                        if v.flags.get("case_note_correct") is False and not self.quality.protected(it, "case_government"):
+                        if v.flags.get(
+                            "case_note_correct"
+                        ) is False and not self.quality.protected(
+                            it, "case_government"
+                        ):
                             it["case_government"] = None
                             self.stats.inc("vocabulary.case_note_dropped")
                     if exercise_type == "fill_in_blank":
@@ -432,16 +534,31 @@ class UnitPipeline:
                         self.stats.inc(f"{exercise_type}.accepted_after_repair")
                 elif v.error:
                     self.stats.inc(f"{exercise_type}.validation_errors")
-                    failed.append({"item": it, "issues": v.issues, "stage": "validation_error"})
+                    failed.append(
+                        {"item": it, "issues": v.issues, "stage": "validation_error"}
+                    )
                 else:
                     self.stats.inc(f"{exercise_type}.validation_failures")
-                    failed.append({"item": it, "issues": v.issues, "stage": "validation", "score": v.score})
+                    failed.append(
+                        {
+                            "item": it,
+                            "issues": v.issues,
+                            "stage": "validation",
+                            "score": v.score,
+                        }
+                    )
 
             failed = self._prune(exercise_type, failed, accepted, quota)
             for f in failed:
                 f["lesson_number"] = f["item"].get("lesson_number")
                 history[f["item"]["_key"]].append(
-                    {"round": rnd, "stage": f["stage"], "issues": f["issues"], "score": f.get("score"), "item": _public(f["item"])}
+                    {
+                        "round": rnd,
+                        "stage": f["stage"],
+                        "issues": f["issues"],
+                        "score": f.get("score"),
+                        "item": _public(f["item"]),
+                    }
                 )
             if not failed or rnd == self.s.repair_rounds:
                 break
@@ -452,7 +569,9 @@ class UnitPipeline:
             for f in failed:
                 h = history[f["item"]["_key"]]
                 repeat = (
-                    self.s.fresh_on_repeat and len(h) >= 2 and h[-1]["stage"] == h[-2]["stage"]
+                    self.s.fresh_on_repeat
+                    and len(h) >= 2
+                    and h[-1]["stage"] == h[-2]["stage"]
                     and _issue_key(h[-1]["issues"]) == _issue_key(h[-2]["issues"])
                 )
                 (to_fresh if repeat else to_repair).append(f)
@@ -480,7 +599,9 @@ class UnitPipeline:
         return accepted
 
     # ------------------------------------------------------------ spine
-    def _select_vocab(self, accepted: Sequence[Dict], limit: int) -> Dict[Any, List[Dict]]:
+    def _select_vocab(
+        self, accepted: Sequence[Dict], limit: int
+    ) -> Dict[Any, List[Dict]]:
         """Best ``limit`` accepted words per lesson (dictionary-verified first, then
         validator score), kept in generation order."""
         by_lesson: Dict[Any, List[Tuple[int, Dict]]] = defaultdict(list)
@@ -490,7 +611,11 @@ class UnitPipeline:
         for ln, lst in by_lesson.items():
             ranked = sorted(
                 lst,
-                key=lambda p: (0 if p[1].get("_dict_verified") == 1 else 1, -(p[1].get("_score") or 0), p[0]),
+                key=lambda p: (
+                    0 if p[1].get("_dict_verified") == 1 else 1,
+                    -(p[1].get("_score") or 0),
+                    p[0],
+                ),
             )
             keep = sorted(ranked[: max(0, limit)], key=lambda p: p[0])
             if len(lst) > len(keep):
@@ -510,15 +635,30 @@ class UnitPipeline:
         s = self.s
         target = s.vocab_per_lesson
         extra = max(0, s.vocab_overgenerate)
-        stored = self.store.load_lessons(self.language, self.level, self.topic) if self.store else []
-        have = {l["lesson_number"]: l for l in stored if len(l["vocabulary"]) >= s.min_pairs}
-        partial = {
-            l["lesson_number"]: l for l in stored
-            if len(l["vocabulary"]) < s.min_pairs and l["lesson_number"] <= s.lessons_per_unit
+        stored = (
+            self.store.load_lessons(self.language, self.level, self.topic)
+            if self.store
+            else []
+        )
+        have = {
+            l["lesson_number"]: l for l in stored if len(l["vocabulary"]) >= s.min_pairs
         }
-        missing = [n for n in range(1, s.lessons_per_unit + 1) if n not in have and n not in partial]
+        partial = {
+            l["lesson_number"]: l
+            for l in stored
+            if len(l["vocabulary"]) < s.min_pairs
+            and l["lesson_number"] <= s.lessons_per_unit
+        }
+        missing = [
+            n
+            for n in range(1, s.lessons_per_unit + 1)
+            if n not in have and n not in partial
+        ]
         if not missing and not (partial and s.vocab_topup):
-            self.spine = sorted(list(have.values()) + list(partial.values()), key=lambda l: l["lesson_number"])
+            self.spine = sorted(
+                list(have.values()) + list(partial.values()),
+                key=lambda l: l["lesson_number"],
+            )
             return self.spine
 
         existing = self._existing("vocabulary")
@@ -537,10 +677,19 @@ class UnitPipeline:
 
             def fn(nums):
                 return gen.generate_spine(
-                    self.gen_client, self.language, self.level, self.topic, list(nums),
-                    s.lessons_per_unit, target + extra,
-                    previous_lessons=sorted(list(have.values()) + list(partial.values()) + new_lessons, key=lambda l: l["lesson_number"]),
-                    existing_vocab=existing["level"], thinking=s.thinking_generation,
+                    self.gen_client,
+                    self.language,
+                    self.level,
+                    self.topic,
+                    list(nums),
+                    s.lessons_per_unit,
+                    target + extra,
+                    previous_lessons=sorted(
+                        list(have.values()) + list(partial.values()) + new_lessons,
+                        key=lambda l: l["lesson_number"],
+                    ),
+                    existing_vocab=existing["level"],
+                    thinking=s.thinking_generation,
                     dedupe_limit=s.dedupe_prompt_limit,
                     on_record=self.stats.record("spine"),
                     temperature=s.temperatures.get("vocabulary"),
@@ -548,14 +697,25 @@ class UnitPipeline:
 
             new_lessons += gen.generate_with_fallback(fn, chunk)
 
-        self.spine = sorted(list(have.values()) + list(partial.values()) + new_lessons, key=lambda l: l["lesson_number"])
-        items = [dict(v, lesson_number=l["lesson_number"]) for l in new_lessons for v in l["vocabulary"]]
+        self.spine = sorted(
+            list(have.values()) + list(partial.values()) + new_lessons,
+            key=lambda l: l["lesson_number"],
+        )
+        items = [
+            dict(v, lesson_number=l["lesson_number"])
+            for l in new_lessons
+            for v in l["vocabulary"]
+        ]
         pending_failures: List[Dict] = []
         chosen: Dict[Any, List[Dict]] = {}
         if items:
             accepted = self.process(
-                "vocabulary", items, sim, existing["level"],
-                quota={l["lesson_number"]: target for l in new_lessons}, record=False,
+                "vocabulary",
+                items,
+                sim,
+                existing["level"],
+                quota={l["lesson_number"]: target for l in new_lessons},
+                record=False,
             )
             pending_failures += self.last_failed
             chosen = self._select_vocab(accepted, target)
@@ -563,8 +723,11 @@ class UnitPipeline:
         # Top-up: lessons that are (still) below min_pairs get their missing words.
         added: Dict[Any, List[Dict]] = {}
         if s.vocab_topup:
-            thin = [(l, chosen.get(l["lesson_number"], [])) for l in new_lessons
-                    if len(chosen.get(l["lesson_number"], [])) < s.min_pairs]
+            thin = [
+                (l, chosen.get(l["lesson_number"], []))
+                for l in new_lessons
+                if len(chosen.get(l["lesson_number"], [])) < s.min_pairs
+            ]
             thin += [(l, list(l["vocabulary"])) for l in partial.values()]
             for lesson, have_v in sorted(thin, key=lambda p: p[0]["lesson_number"]):
                 ln = lesson["lesson_number"]
@@ -573,14 +736,30 @@ class UnitPipeline:
                     continue
                 self.stats.inc("vocabulary.topup_lessons")
                 raw = gen.generate_lesson_vocab(
-                    self.gen_client, self.language, self.level, self.topic, self.spine, lesson, need + extra,
-                    have=have_v, existing_vocab=existing["level"], thinking=s.thinking_generation,
-                    dedupe_limit=s.dedupe_prompt_limit, on_record=self.stats.record("topup_vocabulary"),
+                    self.gen_client,
+                    self.language,
+                    self.level,
+                    self.topic,
+                    self.spine,
+                    lesson,
+                    need + extra,
+                    have=have_v,
+                    existing_vocab=existing["level"],
+                    thinking=s.thinking_generation,
+                    dedupe_limit=s.dedupe_prompt_limit,
+                    on_record=self.stats.record("topup_vocabulary"),
                     temperature=s.temperatures.get("vocabulary"),
                 )
                 if not raw:
                     continue
-                got = self.process("vocabulary", raw, sim, existing["level"], quota={ln: need}, record=False)
+                got = self.process(
+                    "vocabulary",
+                    raw,
+                    sim,
+                    existing["level"],
+                    quota={ln: need},
+                    record=False,
+                )
                 pending_failures += self.last_failed
                 added[ln] = self._select_vocab(got, need).get(ln, [])
                 self.stats.inc("vocabulary.topup_words", len(added[ln]))
@@ -599,10 +778,17 @@ class UnitPipeline:
             if final_counts.get(f["lesson_number"], 0) < target:
                 self._fail("vocabulary", f, f.get("_history", []))
 
-        to_save = new_lessons + [dict(partial[ln], vocabulary=added[ln]) for ln in added if ln in partial and added[ln]]
+        to_save = new_lessons + [
+            dict(partial[ln], vocabulary=added[ln])
+            for ln in added
+            if ln in partial and added[ln]
+        ]
         if self.write and to_save:
             self.store.save_lessons(self.language, self.level, self.topic, to_save)
-            reloaded = {l["lesson_number"]: l for l in self.store.load_lessons(self.language, self.level, self.topic)}
+            reloaded = {
+                l["lesson_number"]: l
+                for l in self.store.load_lessons(self.language, self.level, self.topic)
+            }
             self.spine = [reloaded[n] for n in sorted(reloaded)]
         elif not self.write:
             for ln, l in partial.items():
@@ -610,16 +796,22 @@ class UnitPipeline:
         return self.spine
 
     # ------------------------------------------------------------ exercise types
-    def _todo(self, exercise_type: str, lesson_filter: Optional[Iterable[int]]) -> List[Dict]:
+    def _todo(
+        self, exercise_type: str, lesson_filter: Optional[Iterable[int]]
+    ) -> List[Dict]:
         wanted = set(lesson_filter) if lesson_filter is not None else None
         done = (
-            self.store.done_lessons(self.language, self.level, self.topic, exercise_type)
+            self.store.done_lessons(
+                self.language, self.level, self.topic, exercise_type
+            )
             if self.store
             else set()
         )
         return [
-            l for l in self.spine
-            if (wanted is None or l["lesson_number"] in wanted) and l["lesson_number"] not in done
+            l
+            for l in self.spine
+            if (wanted is None or l["lesson_number"] in wanted)
+            and l["lesson_number"] not in done
         ]
 
     def make_pairs(self, lessons: Sequence[Dict]):
@@ -628,7 +820,9 @@ class UnitPipeline:
         entries = []
         for l in lessons:
             vocab, seen_en, seen_tgt = [], set(), set()
-            for v in list(l["vocabulary"])[: self.s.vocab_per_lesson + max(2, self.s.vocab_overgenerate)]:
+            for v in list(l["vocabulary"])[
+                : self.s.vocab_per_lesson + max(2, self.s.vocab_overgenerate)
+            ]:
                 en, tgt = fold(v.get("english", "")), fold(v.get("display_form", ""))
                 if en in seen_en or tgt in seen_tgt:
                     self.stats.inc("pairs.duplicate_dropped")
@@ -638,20 +832,33 @@ class UnitPipeline:
                 vocab.append(v)
             issues = pair_set_issues(vocab, self.s.min_pairs)
             if issues:
-                self._fail("pairs", {"lesson_number": l["lesson_number"], "stage": "check", "issues": issues, "item": {"vocabulary": vocab}}, [])
+                self._fail(
+                    "pairs",
+                    {
+                        "lesson_number": l["lesson_number"],
+                        "stage": "check",
+                        "issues": issues,
+                        "item": {"vocabulary": vocab},
+                    },
+                    [],
+                )
                 continue
             scores = [v.get("quality_score", v.get("_score")) for v in vocab]
             scores = [x for x in scores if x is not None]
-            entries.append({
-                "lesson_number": l["lesson_number"],
-                "item": {"grammar_note": None, "vocabulary": vocab},
-                "vocabulary": vocab,
-                "score": min(scores) if scores else None,
-            })
+            entries.append(
+                {
+                    "lesson_number": l["lesson_number"],
+                    "item": {"grammar_note": None, "vocabulary": vocab},
+                    "vocabulary": vocab,
+                    "score": min(scores) if scores else None,
+                }
+            )
             self.stats.inc("pairs.accepted")
         self.accepted["pairs"].extend(entries)
         if self.write and entries:
-            self.store.save_exercises(self.language, self.level, self.topic, "pairs", entries)
+            self.store.save_exercises(
+                self.language, self.level, self.topic, "pairs", entries
+            )
 
     def produce(self, exercise_type: str, lessons: Sequence[Dict]):
         if not lessons:
@@ -667,8 +874,15 @@ class UnitPipeline:
 
             def fn(ls):
                 return gen.generate_exercises(
-                    self.gen_client, exercise_type, self.language, self.level, self.topic,
-                    self.spine, ls, existing=existing["level"], thinking=s.thinking_generation,
+                    self.gen_client,
+                    exercise_type,
+                    self.language,
+                    self.level,
+                    self.topic,
+                    self.spine,
+                    ls,
+                    existing=existing["level"],
+                    thinking=s.thinking_generation,
                     dedupe_limit=s.dedupe_prompt_limit,
                     on_record=self.stats.record(f"generate_{exercise_type}"),
                     temperature=s.temperatures.get(exercise_type),
@@ -678,21 +892,47 @@ class UnitPipeline:
             got = {it["lesson_number"] for it in items}
             for l in chunk:
                 if l["lesson_number"] not in got:
-                    self._fail(exercise_type, {"lesson_number": l["lesson_number"], "stage": "generation", "issues": ["no valid structured output from the model"]}, [])
+                    self._fail(
+                        exercise_type,
+                        {
+                            "lesson_number": l["lesson_number"],
+                            "stage": "generation",
+                            "issues": ["no valid structured output from the model"],
+                        },
+                        [],
+                    )
             accepted = self.process(exercise_type, items, sim, existing["level"])
             entries = [
-                {"lesson_number": it["lesson_number"], "item": _public(it), "row": it.get("_row"), "score": it.get("_score")}
+                {
+                    "lesson_number": it["lesson_number"],
+                    "item": _public(it),
+                    "row": it.get("_row"),
+                    "score": it.get("_score"),
+                }
                 for it in accepted
             ]
             self.accepted[exercise_type].extend(entries)
             if self.write and entries:
-                self.store.save_exercises(self.language, self.level, self.topic, exercise_type, entries)
+                self.store.save_exercises(
+                    self.language, self.level, self.topic, exercise_type, entries
+                )
 
-    def run(self, exercise_types: Sequence[str], lesson_filter: Optional[Dict[str, Iterable[int]]] = None) -> List[Dict]:
+    def run(
+        self,
+        exercise_types: Sequence[str],
+        lesson_filter: Optional[Dict[str, Iterable[int]]] = None,
+    ) -> List[Dict]:
         self.ensure_spine()
         if not self.spine:
             for et in exercise_types:
-                self._fail(et, {"stage": "spine", "issues": ["curriculum spine could not be generated"]}, [])
+                self._fail(
+                    et,
+                    {
+                        "stage": "spine",
+                        "issues": ["curriculum spine could not be generated"],
+                    },
+                    [],
+                )
             return self.failures
         for et in exercise_types:
             if lesson_filter is not None and et not in lesson_filter:

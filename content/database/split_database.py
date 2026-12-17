@@ -109,14 +109,20 @@ USERDATA_DDL = [
 
 def build_content_db(source: Path, dest: Path, version: int = None) -> int:
     src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
-    present = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    present = {
+        r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
     missing = [t for t in REQUIRED_TABLES if t not in present]
     if missing:
         raise SystemExit(f"Source DB is missing required tables: {missing}")
     if version is None:
-        row = src.execute("SELECT value FROM database_metadata WHERE key='version'").fetchone()
+        row = src.execute(
+            "SELECT value FROM database_metadata WHERE key='version'"
+        ).fetchone()
         if not row:
-            raise SystemExit("No --version given and the source has no database_metadata version")
+            raise SystemExit(
+                "No --version given and the source has no database_metadata version"
+            )
         version = int(row[0])
     tables = [t for t in CONTENT_TABLES if t in present]
     ddl = {
@@ -144,13 +150,19 @@ def build_content_db(source: Path, dest: Path, version: int = None) -> int:
         for t in tables:
             cols = [r[1] for r in out.execute(f"PRAGMA main.table_info({t})")]
             col_list = ", ".join(cols)
-            out.execute(f"INSERT INTO main.{t} ({col_list}) SELECT {col_list} FROM src.{t}")
+            out.execute(
+                f"INSERT INTO main.{t} ({col_list}) SELECT {col_list} FROM src.{t}"
+            )
         out.execute(
             "INSERT OR REPLACE INTO main.database_metadata (key, value) VALUES ('version', ?)",
             (str(version),),
         )
         for sql in indexes:
-            out.execute(sql.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1) if "IF NOT EXISTS" not in sql else sql)
+            out.execute(
+                sql.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
+                if "IF NOT EXISTS" not in sql
+                else sql
+            )
         for sql in CONTENT_INDEXES:
             out.execute(sql)
     out.execute("DETACH DATABASE src")
@@ -174,11 +186,21 @@ def build_userdata_template(dest: Path):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--source", required=True, help="Generated database to split")
-    p.add_argument("--out-dir", required=True, help="Directory to write content.db and userdata_template.db")
-    p.add_argument("--version", type=int, help="Content version to stamp (default: the source's)")
-    p.add_argument("--overwrite", action="store_true", help="Replace existing output files")
+    p.add_argument(
+        "--out-dir",
+        required=True,
+        help="Directory to write content.db and userdata_template.db",
+    )
+    p.add_argument(
+        "--version", type=int, help="Content version to stamp (default: the source's)"
+    )
+    p.add_argument(
+        "--overwrite", action="store_true", help="Replace existing output files"
+    )
     args = p.parse_args(argv)
 
     source = Path(args.source).resolve()

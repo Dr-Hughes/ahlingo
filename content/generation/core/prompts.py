@@ -62,7 +62,8 @@ LANGUAGE_GUIDES = {
     ),
 }
 
-SYSTEM_PROMPT = """You are an expert language teacher and materials writer creating content for AHLingo, a mobile language-learning app for English speakers. Every item you write is shown directly to learners, so it must be correct, natural and useful.
+SYSTEM_PROMPT = (
+    """You are an expert language teacher and materials writer creating content for AHLingo, a mobile language-learning app for English speakers. Every item you write is shown directly to learners, so it must be correct, natural and useful.
 
 Style guide:
 - Native-speaker quality: grammatical, idiomatic, natural register; no calques from English.
@@ -73,25 +74,40 @@ Style guide:
 - Respect the requested level strictly (see CEFR descriptors) and the lesson's grammar focus.
 
 CEFR level descriptors:
-- Beginner = A1-A2: """ + CEFR["beginner"][1] + """
-- Intermediate = B1-B2: """ + CEFR["intermediate"][1] + """
-- Advanced = C1: """ + CEFR["advanced"][1] + """
+- Beginner = A1-A2: """
+    + CEFR["beginner"][1]
+    + """
+- Intermediate = B1-B2: """
+    + CEFR["intermediate"][1]
+    + """
+- Advanced = C1: """
+    + CEFR["advanced"][1]
+    + """
 
 Output rules: reply with a single JSON object matching the provided schema exactly. Fill every field. Do not add commentary."""
+)
 
 
-VALIDATOR_SYSTEM_PROMPT = """You are a meticulous native-speaker reviewer of language-learning content for English-speaking learners. You review items written by another author and decide whether each one can be shipped to learners as-is.
+VALIDATOR_SYSTEM_PROMPT = (
+    """You are a meticulous native-speaker reviewer of language-learning content for English-speaking learners. You review items written by another author and decide whether each one can be shipped to learners as-is.
 
 Be strict about: grammar and spelling (including accents/diacritics and case endings), whether the target language is really the stated language (e.g. Ukrainian not Russian), translation accuracy in both directions, natural idiomatic phrasing, level appropriateness, and (for fill-in-the-blank) whether exactly one option fits. Do not penalise stylistic choices that are correct. For each problem, write a concrete issue that tells the author exactly what to fix.
 
 Scoring: 9-10 excellent, 7-8 good with at most trivial issues, 5-6 usable but flawed, 1-4 wrong or misleading. Mark acceptable=false for any factual/grammatical error, a wrong translation, ambiguity, or wrong language.
 
 CEFR level descriptors:
-- Beginner = A1-A2: """ + CEFR["beginner"][1] + """
-- Intermediate = B1-B2: """ + CEFR["intermediate"][1] + """
-- Advanced = C1: """ + CEFR["advanced"][1] + """
+- Beginner = A1-A2: """
+    + CEFR["beginner"][1]
+    + """
+- Intermediate = B1-B2: """
+    + CEFR["intermediate"][1]
+    + """
+- Advanced = C1: """
+    + CEFR["advanced"][1]
+    + """
 
 Reply with a single JSON object matching the provided schema, one verdict per item, in order."""
+)
 
 
 def level_block(language: str, level: str) -> str:
@@ -112,7 +128,8 @@ def render_spine(lessons: Sequence[Dict], language: str) -> str:
     lines = ["\n## Curriculum for this topic"]
     for lesson in lessons:
         vocab = "; ".join(
-            f"{v['display_form']} = {v['english']}" for v in lesson.get("vocabulary", [])
+            f"{v['display_form']} = {v['english']}"
+            for v in lesson.get("vocabulary", [])
         )
         lines.append(
             f"Lesson {lesson['lesson_number']}: {lesson['title']}\n"
@@ -123,8 +140,10 @@ def render_spine(lessons: Sequence[Dict], language: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_existing(label: str, texts: Sequence[str], limit: Optional[int] = None) -> str:
-    texts = list(texts)[: limit] if limit else list(texts)
+def render_existing(
+    label: str, texts: Sequence[str], limit: Optional[int] = None
+) -> str:
+    texts = list(texts)[:limit] if limit else list(texts)
     if not texts:
         return ""
     body = "\n".join(f"- {t}" for t in texts)
@@ -218,7 +237,9 @@ def spine_task_block(
 
 def vocab_topup_block(lesson: Dict, n: int, have: Sequence[Dict]) -> str:
     """Ask for ``n`` more vocabulary items for one existing lesson."""
-    known = "; ".join(f"{v['display_form']} = {v['english']}" for v in have) or "(none yet)"
+    known = (
+        "; ".join(f"{v['display_form']} = {v['english']}" for v in have) or "(none yet)"
+    )
     return (
         f"\n## Task\nLesson {lesson['lesson_number']} (\"{lesson.get('title', '')}\") needs "
         f"more vocabulary. Situation: {lesson.get('scenario', '')} Grammar focus: "
@@ -233,9 +254,7 @@ def vocab_topup_block(lesson: Dict, n: int, have: Sequence[Dict]) -> str:
 
 def repair_block(exercise_type: str, failed: Sequence[Dict]) -> str:
     """Repair turn: failed items + their issues, asking for corrected versions."""
-    payload = [
-        {"item": f["item"], "problems": f["issues"]} for f in failed
-    ]
+    payload = [{"item": f["item"], "problems": f["issues"]} for f in failed]
     what = "vocabulary item" if exercise_type == "vocabulary" else "exercise"
     return (
         f"\n## Repair task\nThe following {what}(s) were rejected by review. "
@@ -290,7 +309,11 @@ def render_item_for_validation(exercise_type: str, item: Dict, language: str) ->
     if exercise_type == "vocabulary":
         pos = item.get("part_of_speech")
         gender = item.get("gender")
-        tag = f"{pos}, {gender}" if pos == "noun" and gender not in (None, "", "none") else f"{pos}"
+        tag = (
+            f"{pos}, {gender}"
+            if pos == "noun" and gender not in (None, "", "none")
+            else f"{pos}"
+        )
         parts = [f"{item['display_form']} ({tag}) = {item['english']}"]
         if item.get("plural"):
             parts.append(f"plural: {item['plural']}")

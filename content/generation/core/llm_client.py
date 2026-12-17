@@ -94,7 +94,9 @@ class LLMSettings:
     max_tokens: int = 16384
     structured_output: str = "json_schema"  # or "tools"
     thinking_control: str = "chat_template_kwargs"  # or "none"
-    reasoning_effort: Optional[str] = None  # sent as reasoning_effort when thinking, if set
+    reasoning_effort: Optional[str] = (
+        None  # sent as reasoning_effort when thinking, if set
+    )
     # Send the schemas' "maxLength" caps (honoured by grammar-constrained servers
     # such as oMLX). False strips them, for servers that reject the keyword.
     schema_length_limits: bool = True
@@ -183,10 +185,12 @@ class LLMSettings:
             reasoning_effort=section.get(
                 "reasoning_effort", fallback.reasoning_effort if fallback else None
             ),
-            schema_length_limits=bool(section.get(
-                "schema_length_limits",
-                fallback.schema_length_limits if fallback else True,
-            )),
+            schema_length_limits=bool(
+                section.get(
+                    "schema_length_limits",
+                    fallback.schema_length_limits if fallback else True,
+                )
+            ),
         )
         for key in ("thinking_sampling", "non_thinking_sampling"):
             base = dict(getattr(fallback, key)) if fallback else getattr(settings, key)
@@ -494,12 +498,12 @@ class LLMClient:
                 rec.completion_tokens += usage.completion_tokens or 0
                 details = getattr(usage, "completion_tokens_details", None)
                 rec.reasoning_tokens += (
-                    getattr(details, "reasoning_tokens", 0) or 0
-                ) if details else 0
+                    (getattr(details, "reasoning_tokens", 0) or 0) if details else 0
+                )
                 pdetails = getattr(usage, "prompt_tokens_details", None)
                 rec.cached_tokens += (
-                    getattr(pdetails, "cached_tokens", 0) or 0
-                ) if pdetails else 0
+                    (getattr(pdetails, "cached_tokens", 0) or 0) if pdetails else 0
+                )
 
             choice = response.choices[0]
             message = choice.message

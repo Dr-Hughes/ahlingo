@@ -35,7 +35,11 @@ FIELDS = ("stressed", "gender", "plural", "display_form", "case_government")
 def _codes(conn) -> dict:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(languages)")}
     out = {}
-    for row in conn.execute("SELECT id, language" + (", code" if "code" in cols else ", NULL") + " FROM languages"):
+    for row in conn.execute(
+        "SELECT id, language"
+        + (", code" if "code" in cols else ", NULL")
+        + " FROM languages"
+    ):
         out[row[0]] = (row[1], row[2] or FALLBACK_CODES.get(row[1]))
     return out
 
@@ -68,14 +72,27 @@ def plan(conn, index_dir: str, languages=None):
             c["verified" if res.verified else "gloss_mismatch"] += 1
         new = {f: item.get(f) for f in FIELDS}
         new["gender"] = None if new["gender"] in (None, "none") else new["gender"]
-        before["gender"] = None if before["gender"] in (None, "none") else before["gender"]
-        changed = {f: (before[f], new[f]) for f in FIELDS if (before[f] or None) != (new[f] or None)}
+        before["gender"] = (
+            None if before["gender"] in (None, "none") else before["gender"]
+        )
+        changed = {
+            f: (before[f], new[f])
+            for f in FIELDS
+            if (before[f] or None) != (new[f] or None)
+        }
         if before["stressed"] is None and new["stressed"]:
             c["stressed_filled_from_null"] += 1
         for f, (a, b) in changed.items():
             c[f"changed_{f}"] += 1
             if len(examples[(language, f)]) < 25:
-                examples[(language, f)].append({"display_form": row["display_form"], "english": row["english"], "from": a, "to": b})
+                examples[(language, f)].append(
+                    {
+                        "display_form": row["display_form"],
+                        "english": row["english"],
+                        "from": a,
+                        "to": b,
+                    }
+                )
         upd = {
             "id": row["id"],
             "set": {f: new[f] for f in changed},
@@ -90,13 +107,20 @@ def plan(conn, index_dir: str, languages=None):
     by_id = {u["id"]: u for u in updates if u["set"]}
     pc = Counter()
     if by_id:
-        for pr in conn.execute("SELECT id, vocabulary_id, language_2_content, language_2_stressed FROM pair_exercises WHERE vocabulary_id IS NOT NULL"):
+        for pr in conn.execute(
+            "SELECT id, vocabulary_id, language_2_content, language_2_stressed FROM pair_exercises WHERE vocabulary_id IS NOT NULL"
+        ):
             u = by_id.get(pr["vocabulary_id"])
             if not u:
                 continue
-            if "stressed" in u["set"] and (pr["language_2_stressed"] or None) != (u["set"]["stressed"] or None):
+            if "stressed" in u["set"] and (pr["language_2_stressed"] or None) != (
+                u["set"]["stressed"] or None
+            ):
                 pc["pair_stressed"] += 1
-            if "display_form" in u["set"] and pr["language_2_content"] != u["set"]["display_form"]:
+            if (
+                "display_form" in u["set"]
+                and pr["language_2_content"] != u["set"]["display_form"]
+            ):
                 pc["pair_content"] += 1
     return updates, counts, examples, pc
 
@@ -114,13 +138,19 @@ def apply_updates(db_path: str, updates):
             sets["dict_verified"] = u["dict_verified"]
             sets["ipa"] = u["ipa"]
             cols = ", ".join(f"{k} = ?" for k in sets)
-            conn.execute(f"UPDATE vocabulary SET {cols} WHERE id = ?", (*sets.values(), u["id"]))
+            conn.execute(
+                f"UPDATE vocabulary SET {cols} WHERE id = ?", (*sets.values(), u["id"])
+            )
             if "stressed" in u["set"]:
-                conn.execute("UPDATE pair_exercises SET language_2_stressed = ? WHERE vocabulary_id = ?",
-                             (u["set"]["stressed"], u["id"]))
+                conn.execute(
+                    "UPDATE pair_exercises SET language_2_stressed = ? WHERE vocabulary_id = ?",
+                    (u["set"]["stressed"], u["id"]),
+                )
             if "display_form" in u["set"]:
-                conn.execute("UPDATE pair_exercises SET language_2_content = ? WHERE vocabulary_id = ?",
-                             (u["set"]["display_form"], u["id"]))
+                conn.execute(
+                    "UPDATE pair_exercises SET language_2_content = ? WHERE vocabulary_id = ?",
+                    (u["set"]["display_form"], u["id"]),
+                )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -130,11 +160,15 @@ def apply_updates(db_path: str, updates):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--db", required=True)
     p.add_argument("--index-dir", default=DEFAULT_INDEX_DIR)
     p.add_argument("--languages", help="Comma-separated subset, e.g. Ukrainian")
-    p.add_argument("--apply", action="store_true", help="Write the changes (default: dry run)")
+    p.add_argument(
+        "--apply", action="store_true", help="Write the changes (default: dry run)"
+    )
     p.add_argument("--report", help="Write counts + examples as JSON here")
     args = p.parse_args(argv)
     langs = [x.strip() for x in args.languages.split(",")] if args.languages else None
@@ -143,16 +177,28 @@ def main(argv=None):
     ro.close()
     for lang, c in counts.items():
         print(f"{lang}: " + ", ".join(f"{k}={v}" for k, v in sorted(c.items())))
-    print("pair_exercises rows: " + (", ".join(f"{k}={v}" for k, v in pc.items()) or "no changes"))
+    print(
+        "pair_exercises rows: "
+        + (", ".join(f"{k}={v}" for k, v in pc.items()) or "no changes")
+    )
     for (lang, f), ex in examples.items():
         print(f"--- {lang} {f}")
         for e in ex[:8]:
-            print(f"    {e['display_form']!r} ({e['english']}): {e['from']!r} -> {e['to']!r}")
+            print(
+                f"    {e['display_form']!r} ({e['english']}): {e['from']!r} -> {e['to']!r}"
+            )
     if args.report:
         Path(args.report).parent.mkdir(parents=True, exist_ok=True)
-        json.dump({"counts": {k: dict(v) for k, v in counts.items()}, "pairs": dict(pc),
-                   "examples": {f"{l}:{f}": e for (l, f), e in examples.items()}},
-                  open(args.report, "w"), ensure_ascii=False, indent=1)
+        json.dump(
+            {
+                "counts": {k: dict(v) for k, v in counts.items()},
+                "pairs": dict(pc),
+                "examples": {f"{l}:{f}": e for (l, f), e in examples.items()},
+            },
+            open(args.report, "w"),
+            ensure_ascii=False,
+            indent=1,
+        )
     if args.apply:
         apply_updates(args.db, updates)
         print(f"applied to {args.db}")

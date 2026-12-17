@@ -38,8 +38,8 @@ Record = Callable[[CallRecord], None]
 # degenerate generation (e.g. whitespace loops under constrained decoding)
 # is cut off early instead of running to the server's max_tokens.
 TOKENS_PER_ITEM = {
-    "vocabulary": 350,        # one vocabulary item (repair)
-    "lesson": 2200,           # one spine lesson incl. 6 vocabulary items (+350 per extra item)
+    "vocabulary": 350,  # one vocabulary item (repair)
+    "lesson": 2200,  # one spine lesson incl. 6 vocabulary items (+350 per extra item)
     "conversations": 1600,
     "translations": 450,
     "fill_in_blank": 900,
@@ -70,7 +70,15 @@ def _context_prefix(
     return text
 
 
-def _call(client: LLMClient, schema, user_prompt: str, thinking: bool, on_record: Optional[Record], max_tokens: Optional[int] = None, temperature: Optional[float] = None):
+def _call(
+    client: LLMClient,
+    schema,
+    user_prompt: str,
+    thinking: bool,
+    on_record: Optional[Record],
+    max_tokens: Optional[int] = None,
+    temperature: Optional[float] = None,
+):
     rec = CallRecord(schema.__name__, thinking)
     result = client.generate(
         schema,
@@ -105,16 +113,36 @@ def generate_spine(
     """Generate lessons ``lesson_numbers`` of a unit's curriculum."""
     schema = spine_model(language, len(lesson_numbers), vocab_per_lesson)
     prompt = _context_prefix(
-        language, level, topic, previous_lessons or None, existing_vocab,
-        "vocabulary", dedupe_limit,
+        language,
+        level,
+        topic,
+        previous_lessons or None,
+        existing_vocab,
+        "vocabulary",
+        dedupe_limit,
     )
     if previous_lessons:
         prompt += "\n(The lessons above are already written; continue the sequence.)\n"
     prompt += prompts.spine_task_block(lesson_numbers, vocab_per_lesson, total_lessons)
-    budget = token_budget("lesson", len(lesson_numbers), thinking, client.settings.max_tokens)
-    budget = min(budget + TOKENS_PER_ITEM["vocabulary"] * max(0, vocab_per_lesson - 6) * len(lesson_numbers),
-                 client.settings.max_tokens or 10**9)
-    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget, temperature=temperature)
+    budget = token_budget(
+        "lesson", len(lesson_numbers), thinking, client.settings.max_tokens
+    )
+    budget = min(
+        budget
+        + TOKENS_PER_ITEM["vocabulary"]
+        * max(0, vocab_per_lesson - 6)
+        * len(lesson_numbers),
+        client.settings.max_tokens or 10**9,
+    )
+    result = _call(
+        client,
+        schema,
+        prompt,
+        thinking,
+        on_record,
+        max_tokens=budget,
+        temperature=temperature,
+    )
     if result is None:
         return None
     lessons = [l.model_dump() for l in result.lessons]
@@ -141,10 +169,20 @@ def generate_lesson_vocab(
 ) -> Optional[List[Dict]]:
     """``n`` new vocabulary items for one existing lesson (top-up / fresh replacement)."""
     schema = vocab_batch_model(language, n)
-    prompt = _context_prefix(language, level, topic, spine, existing_vocab, "vocabulary", dedupe_limit)
+    prompt = _context_prefix(
+        language, level, topic, spine, existing_vocab, "vocabulary", dedupe_limit
+    )
     prompt += prompts.vocab_topup_block(lesson, n, have)
     budget = token_budget("vocabulary", n, thinking, client.settings.max_tokens)
-    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget, temperature=temperature)
+    result = _call(
+        client,
+        schema,
+        prompt,
+        thinking,
+        on_record,
+        max_tokens=budget,
+        temperature=temperature,
+    )
     if result is None:
         return None
     items = [i.model_dump() for i in result.items]
@@ -171,11 +209,27 @@ def generate_exercises(
     """One call -> one exercise of ``exercise_type`` per lesson in ``lessons``."""
     schema = exercise_batch_model(exercise_type, len(lessons))
     prompt = _context_prefix(
-        language, level, topic, spine, existing, exercise_type.replace("_", " "), dedupe_limit
+        language,
+        level,
+        topic,
+        spine,
+        existing,
+        exercise_type.replace("_", " "),
+        dedupe_limit,
     )
     prompt += prompts.lessons_task_block(exercise_type, lessons)
-    budget = token_budget(exercise_type, len(lessons), thinking, client.settings.max_tokens)
-    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget, temperature=temperature)
+    budget = token_budget(
+        exercise_type, len(lessons), thinking, client.settings.max_tokens
+    )
+    result = _call(
+        client,
+        schema,
+        prompt,
+        thinking,
+        on_record,
+        max_tokens=budget,
+        temperature=temperature,
+    )
     if result is None:
         return None
     items = [i.model_dump() for i in result.items]
@@ -199,10 +253,17 @@ def generate_all_types(
 ) -> Optional[Dict[str, List[Dict]]]:
     """One call -> conversations + translations + fill-in-blanks for all ``lessons``."""
     schema = all_types_batch_model(len(lessons))
-    prompt = _context_prefix(language, level, topic, spine, existing, "all types", dedupe_limit)
+    prompt = _context_prefix(
+        language, level, topic, spine, existing, "all types", dedupe_limit
+    )
     prompt += prompts.all_types_task_block(lessons)
-    per = sum(TOKENS_PER_ITEM[k] for k in ("conversations", "translations", "fill_in_blank"))
-    budget = min(800 + per * len(lessons) + (THINKING_BUDGET if thinking else 0), client.settings.max_tokens)
+    per = sum(
+        TOKENS_PER_ITEM[k] for k in ("conversations", "translations", "fill_in_blank")
+    )
+    budget = min(
+        800 + per * len(lessons) + (THINKING_BUDGET if thinking else 0),
+        client.settings.max_tokens,
+    )
     result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget)
     if result is None:
         return None
@@ -240,9 +301,13 @@ def repair_items(
     else:
         schema = exercise_batch_model(exercise_type, len(failed))
         label = exercise_type.replace("_", " ")
-    prompt = _context_prefix(language, level, topic, spine, existing, label, dedupe_limit)
+    prompt = _context_prefix(
+        language, level, topic, spine, existing, label, dedupe_limit
+    )
     prompt += prompts.repair_block(exercise_type, failed)
-    budget = token_budget(exercise_type, len(failed), thinking, client.settings.max_tokens)
+    budget = token_budget(
+        exercise_type, len(failed), thinking, client.settings.max_tokens
+    )
     result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget)
     if result is None:
         return None
@@ -252,7 +317,9 @@ def repair_items(
     return items
 
 
-def generate_with_fallback(fn: Callable[[Sequence], Optional[List]], units: Sequence, min_size: int = 1) -> List:
+def generate_with_fallback(
+    fn: Callable[[Sequence], Optional[List]], units: Sequence, min_size: int = 1
+) -> List:
     """Call ``fn(units)``; if it fails, retry on halves (down to ``min_size``).
 
     Returns a flat list of results for the units that could be generated.
@@ -261,10 +328,14 @@ def generate_with_fallback(fn: Callable[[Sequence], Optional[List]], units: Sequ
     if result is not None:
         return list(result)
     if len(units) <= min_size:
-        logging.warning("Generation failed for a batch of %d; giving up on it", len(units))
+        logging.warning(
+            "Generation failed for a batch of %d; giving up on it", len(units)
+        )
         return []
     mid = len(units) // 2
-    logging.info("Batch of %d failed; retrying as %d + %d", len(units), mid, len(units) - mid)
+    logging.info(
+        "Batch of %d failed; retrying as %d + %d", len(units), mid, len(units) - mid
+    )
     return generate_with_fallback(fn, units[:mid], min_size) + generate_with_fallback(
         fn, units[mid:], min_size
     )
