@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,26 +7,28 @@ import {
   ActivityIndicator,
   Alert,
   TouchableOpacity,
-  BackHandler,
 } from 'react-native';
-import {
-  RouteProp,
-  useFocusEffect,
-  usePreventRemove,
-} from '@react-navigation/native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSelector } from 'react-redux';
 import { RootStackParamList, PairExercise, ExerciseInfo } from '../types';
 import { RootState } from '../store';
 import PairButton from '../components/PairButton';
+import ShuffleProgressBar from '../components/ShuffleProgressBar';
 import {
   getRandomExerciseForTopic,
   getPairExercises,
-  getUserContext,
   recordExerciseAttemptForCurrentUser,
-} from '../services/RefactoredDatabaseService';
+} from '../services/ExerciseFacadeService';
+import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 import TTSService from '../services/TTSService';
+import { shuffleArray } from '../utils/arrayUtils';
+import {
+  useShuffleExitGuard,
+  useExerciseParamsGuard,
+} from '../hooks/useShuffleExitGuard';
 
 type PairsGameScreenRouteProp = RouteProp<RootStackParamList, 'PairsGame'>;
 type PairsGameScreenNavigationProp = NativeStackNavigationProp<
@@ -55,9 +57,11 @@ interface GameState {
 }
 
 const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
-  const { topicId, shuffleContext, exerciseInfo } = route.params;
+  const { topicId, shuffleContext, exerciseInfo } = route.params || {};
   const { settings } = useSelector((state: RootState) => state.settings);
   const { theme } = useTheme();
+
+  useExerciseParamsGuard(topicId, exerciseInfo, navigation);
 
   const [loading, setLoading] = useState(true);
   const [currentExercise, setCurrentExercise] = useState<ExerciseInfo | null>(
@@ -75,61 +79,32 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
     showCompletionMessage: false,
   });
   const [userLanguage, setUserLanguage] = useState<string>('French');
-  const [userDifficulty, setUserDifficulty] = useState<string>('Beginner');
   const [isProcessingMatch, setIsProcessingMatch] = useState(false);
+  const mismatchResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  // Tracks whether any mismatch has occurred in the current exercise,
+  // updated synchronously (unlike gameState.incorrectCount) so the
+  // success/failure decision never reads a stale closure value.
+  const hasIncorrectAttemptRef = useRef(false);
 
   useEffect(() => {
-    loadGameData();
+    if (topicId || exerciseInfo) {
+      loadGameData();
+    }
   }, [topicId, exerciseInfo]);
 
-  // Handle back button press when in shuffle mode
-  const handleBackPress = useCallback(() => {
-    if (shuffleContext) {
-      Alert.alert(
-        'Exit Shuffle?',
-        'Your progress will be lost if you exit now.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Exit',
-            style: 'destructive',
-            onPress: () => navigation.navigate('MainMenu'),
-          },
-        ]
-      );
-      return true; // Prevent default back action
-    }
-    return false; // Allow default back action for normal mode
-  }, [shuffleContext, navigation]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (shuffleContext) {
-        const onBackPress = () => handleBackPress();
-        const subscription = BackHandler.addEventListener(
-          'hardwareBackPress',
-          onBackPress
-        );
-        return () => subscription.remove();
+  // Clear any pending mismatch-reset timeout on unmount so it doesn't call
+  // setState after this screen has been navigated away from.
+  useEffect(() => {
+    return () => {
+      if (mismatchResetTimeoutRef.current) {
+        clearTimeout(mismatchResetTimeoutRef.current);
       }
-    }, [shuffleContext, handleBackPress])
-  );
+    };
+  }, []);
 
-  // Prevent removal when in shuffle mode and show warning
-  usePreventRemove(!!shuffleContext, ({ data }) => {
-    Alert.alert(
-      'Exit Shuffle?',
-      'Your progress will be lost if you exit now.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Exit',
-          style: 'destructive',
-          onPress: () => navigation.navigate('MainMenu'),
-        },
-      ]
-    );
-  });
+  useShuffleExitGuard(shuffleContext, navigation);
 
   const loadGameData = async () => {
     try {
@@ -149,12 +124,12 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
         userContext.settings.difficulty || settings.difficulty || 'Beginner';
 
       setUserLanguage(language);
-      setUserDifficulty(difficulty);
 
       let exercise: ExerciseInfo | null = null;
 
-      // Check if we're in shuffle mode and have a specific exercise
-      if (shuffleContext && exerciseInfo) {
+      // Use the specific exercise if one was provided (e.g. shuffle mode or
+      // retrying a specific failed exercise) instead of a random one.
+      if (exerciseInfo) {
         exercise = exerciseInfo;
       } else if (topicId) {
         // Get random exercise for this topic (prioritizing untried exercises)
@@ -212,15 +187,6 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
     }));
 
     // Shuffle both columns independently
-    const shuffleArray = <T,>(array: T[]): T[] => {
-      const shuffled = [...array];
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-      }
-      return shuffled;
-    };
-
     setLeftColumn(shuffleArray(leftItems));
     setRightColumn(shuffleArray(rightItems));
 
@@ -233,6 +199,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
       incorrectCount: 0,
       showCompletionMessage: false,
     });
+    hasIncorrectAttemptRef.current = false;
   };
 
   const handleButtonPress = async (pairId: number, column: number) => {
@@ -308,7 +275,7 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
         // Record exercise completion
         if (currentExercise) {
           // Exercise is considered successful only if user had no incorrect attempts
-          const isSuccessful = gameState.incorrectCount === 0;
+          const isSuccessful = !hasIncorrectAttemptRef.current;
           await recordExerciseAttemptForCurrentUser(
             currentExercise.id,
             isSuccessful
@@ -323,13 +290,19 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
       }
     } else {
       // Incorrect match
+      hasIncorrectAttemptRef.current = true;
       setGameState(prevState => ({
         ...prevState,
         incorrectCount: prevState.incorrectCount + 1,
       }));
 
-      // Reset selection after 1 second delay
-      setTimeout(() => {
+      // Reset selection after 1 second delay. Clear any previous pending
+      // reset first so two mismatches within the delay window don't both
+      // fire and one doesn't clobber a newer, still-in-progress selection.
+      if (mismatchResetTimeoutRef.current) {
+        clearTimeout(mismatchResetTimeoutRef.current);
+      }
+      mismatchResetTimeoutRef.current = setTimeout(() => {
         setGameState(prevState => ({
           ...prevState,
           selectedLeft: null,
@@ -347,12 +320,18 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
 
   const handleContinue = () => {
     if (shuffleContext) {
-      const isSuccessful = gameState.incorrectCount === 0;
-      shuffleContext.onComplete(isSuccessful);
+      const isSuccessful = !hasIncorrectAttemptRef.current;
+      shuffleContext.onComplete(isSuccessful ? 'correct' : 'incorrect');
     } else {
       // Load new exercise
       loadGameData();
     }
+  };
+
+  const handleSkip = () => {
+    // Bypasses checkMatch/recordExerciseAttemptForCurrentUser entirely, so no
+    // attempt is ever recorded for this exercise.
+    shuffleContext?.onComplete('skipped');
   };
 
   const handleSpeak = async (text: string, column: number) => {
@@ -392,8 +371,36 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
           <TouchableOpacity
             style={styles.refreshButton}
             onPress={handleRefresh}
+            accessibilityRole="button"
           >
-            <Text style={styles.refreshButtonText}>🔄 New Exercise</Text>
+            <View style={styles.buttonContent}>
+              <Icon
+                name="refresh"
+                size={theme.typography.fontSizes.base}
+                color={theme.colors.background}
+              />
+              <Text style={styles.refreshButtonText}> New Exercise</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Shuffle progress + skip - only shown during a shuffle session */}
+      {shuffleContext && (
+        <View style={styles.shuffleHeader}>
+          <View style={styles.shuffleProgressWrapper}>
+            <ShuffleProgressBar
+              current={shuffleContext.currentChallenge}
+              total={shuffleContext.totalChallenges}
+            />
+          </View>
+          <TouchableOpacity
+            style={styles.skipButton}
+            onPress={handleSkip}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.skipButtonText}>Skip</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -457,11 +464,23 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
       {gameState.showCompletionMessage && (
         <View style={styles.completionOverlay}>
           <View style={styles.completionMessage}>
-            <Text style={styles.completionTitle}>
-              {gameState.incorrectCount === 0
-                ? '🎉 Perfect!'
-                : '✅ Exercise Complete!'}
-            </Text>
+            {gameState.incorrectCount === 0 ? (
+              <Text style={styles.completionTitle}>🎉 Perfect!</Text>
+            ) : (
+              <View style={styles.completionTitleRow}>
+                <Icon
+                  name="check-circle"
+                  size={theme.typography.fontSizes['2xl']}
+                  color={theme.colors.text}
+                />
+                <Text
+                  style={[styles.completionTitle, styles.completionTitleInRow]}
+                >
+                  {' '}
+                  Exercise Complete!
+                </Text>
+              </View>
+            )}
             <Text style={styles.completionText}>
               {gameState.incorrectCount === 0
                 ? 'All pairs matched with no mistakes!'
@@ -478,14 +497,28 @@ const PairsGameScreen: React.FC<Props> = ({ route, navigation }) => {
                 },
               ]}
               onPress={handleContinue}
+              accessibilityRole="button"
             >
-              <Text style={styles.continueButtonText}>
-                {shuffleContext
-                  ? gameState.incorrectCount === 0
-                    ? '✅ Perfect! Next Exercise'
-                    : '➡️ Next Exercise'
-                  : 'Next Exercise'}
-              </Text>
+              <View style={styles.buttonContent}>
+                {shuffleContext && (
+                  <Icon
+                    name={
+                      gameState.incorrectCount === 0
+                        ? 'check-circle'
+                        : 'arrow-forward'
+                    }
+                    size={theme.typography.fontSizes.lg}
+                    color={theme.colors.surface}
+                  />
+                )}
+                <Text style={styles.continueButtonText}>
+                  {shuffleContext
+                    ? gameState.incorrectCount === 0
+                      ? ' Perfect! Next Exercise'
+                      : ' Next Exercise'
+                    : 'Next Exercise'}
+                </Text>
+              </View>
             </TouchableOpacity>
           </View>
         </View>
@@ -529,6 +562,37 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     refreshButtonText: {
       color: currentTheme.colors.background,
       fontSize: currentTheme.typography.fontSizes.base,
+      fontWeight: currentTheme.typography.fontWeights.semibold,
+    },
+    buttonContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    shuffleHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: currentTheme.colors.surface,
+      paddingVertical: currentTheme.spacing.md,
+      paddingHorizontal: currentTheme.spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: currentTheme.colors.border,
+    },
+    shuffleProgressWrapper: {
+      flex: 1,
+    },
+    skipButton: {
+      marginLeft: currentTheme.spacing.base,
+      paddingVertical: currentTheme.spacing.xs,
+      paddingHorizontal: currentTheme.spacing.base,
+      borderRadius: currentTheme.borderRadius.base,
+      borderWidth: 1,
+      borderColor: currentTheme.colors.border,
+      backgroundColor: currentTheme.colors.background,
+    },
+    skipButtonText: {
+      color: currentTheme.colors.textSecondary,
+      fontSize: currentTheme.typography.fontSizes.sm,
       fontWeight: currentTheme.typography.fontWeights.semibold,
     },
     scoreContainer: {
@@ -576,12 +640,21 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       maxWidth: '80%',
       ...currentTheme.shadows.lg,
     },
+    completionTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: currentTheme.spacing.lg,
+    },
     completionTitle: {
       fontSize: currentTheme.typography.fontSizes['2xl'],
       fontWeight: currentTheme.typography.fontWeights.bold,
       color: currentTheme.colors.text,
       marginBottom: currentTheme.spacing.lg,
       textAlign: 'center',
+    },
+    completionTitleInRow: {
+      marginBottom: 0,
     },
     completionText: {
       fontSize: currentTheme.typography.fontSizes.lg,

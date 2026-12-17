@@ -6,7 +6,8 @@ import {
   StyleSheet,
   Text,
 } from 'react-native';
-import { colors, spacing, borderRadius, typography } from '../utils/theme';
+import { colors, spacing, typography } from '../utils/theme';
+import { logger } from '../utils/logger';
 
 interface ChatInputProps {
   onSendMessage: (message: string) => void;
@@ -26,23 +27,23 @@ const ChatInput: React.FC<ChatInputProps> = ({
   const [message, setMessage] = useState('');
 
   const handleSend = () => {
-    console.log('🔘 ChatInput handleSend called:', {
+    logger.log('🔘 ChatInput handleSend called:', {
       message: message.trim(),
       isLoading,
       isStreaming,
     });
     if (message.trim() && !isLoading && !isStreaming) {
-      console.log('✅ Calling onSendMessage with:', message.trim());
+      logger.log('✅ Calling onSendMessage with:', message.trim());
       onSendMessage(message.trim());
       setMessage('');
     } else {
-      console.log('❌ Send blocked - empty message, loading, or streaming');
+      logger.log('❌ Send blocked - empty message, loading, or streaming');
     }
   };
 
   const handleStop = () => {
     if (onStopGeneration) {
-      console.log('🛑 Stop generation requested');
+      logger.log('🛑 Stop generation requested');
       onStopGeneration();
     }
   };
@@ -61,9 +62,14 @@ const ChatInput: React.FC<ChatInputProps> = ({
           editable={!isLoading && !isStreaming}
           onSubmitEditing={isStreaming ? undefined : handleSend}
           blurOnSubmit={false}
+          accessibilityLabel="Message input"
         />
         {isStreaming ? (
-          <TouchableOpacity style={styles.stopButton} onPress={handleStop}>
+          <TouchableOpacity
+            style={styles.stopButton}
+            onPress={handleStop}
+            accessibilityRole="button"
+          >
             <Text style={styles.stopButtonText}>Stop</Text>
           </TouchableOpacity>
         ) : (
@@ -74,6 +80,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
             ]}
             onPress={handleSend}
             disabled={!message.trim() || isLoading}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !message.trim() || isLoading }}
           >
             <Text
               style={[

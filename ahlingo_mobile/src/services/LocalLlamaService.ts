@@ -7,6 +7,7 @@ import {
   LocalLlamaCompletion,
   TokenData,
 } from '../types';
+import { logger } from '../utils/logger';
 
 // Pre-configured models that can be downloaded
 const AVAILABLE_LOCAL_MODELS: LocalModel[] = [
@@ -100,14 +101,14 @@ class LocalLlamaService {
   async isModelDownloaded(modelId: string): Promise<boolean> {
     const model = AVAILABLE_LOCAL_MODELS.find(m => m.id === modelId);
     if (!model) {
-      console.log(`❌ Model not found in AVAILABLE_LOCAL_MODELS: ${modelId}`);
+      logger.log(`❌ Model not found in AVAILABLE_LOCAL_MODELS: ${modelId}`);
       return false;
     }
 
     const filePath = this.getModelPath(model.filename);
     const exists = await RNFS.exists(filePath);
 
-    console.log(`🔍 Checking model download status:`, {
+    logger.log(`🔍 Checking model download status:`, {
       modelId,
       filename: model.filename,
       filePath,
@@ -119,7 +120,7 @@ class LocalLlamaService {
         const stats = await RNFS.stat(filePath);
         const actualSize = stats.size;
 
-        console.log(`📊 Model file info:`, {
+        logger.log(`📊 Model file info:`, {
           modelId,
           filename: model.filename,
           actualSizeGB: actualSize / (1024 * 1024 * 1024),
@@ -129,7 +130,7 @@ class LocalLlamaService {
         // File exists and has content, consider it valid
         // No size validation - just check that it's not empty
         if (actualSize > 0) {
-          console.log(
+          logger.log(
             `✅ Model ${modelId} is downloaded and valid (size: ${(
               actualSize /
               (1024 * 1024 * 1024)
@@ -137,16 +138,16 @@ class LocalLlamaService {
           );
           return true;
         } else {
-          console.log(`❌ Model ${modelId} file is empty`);
+          logger.log(`❌ Model ${modelId} file is empty`);
           return false;
         }
       } catch (error) {
-        console.log(`❌ Error checking model ${modelId}:`, error);
+        logger.log(`❌ Error checking model ${modelId}:`, error);
         return false;
       }
     }
 
-    console.log(`❌ Model ${modelId} file does not exist`);
+    logger.log(`❌ Model ${modelId} file does not exist`);
     return false;
   }
 
@@ -167,10 +168,10 @@ class LocalLlamaService {
     if (exists) {
       const isComplete = await this.isModelDownloaded(modelId);
       if (isComplete) {
-        console.log(`Model ${modelId} already downloaded and complete`);
+        logger.log(`Model ${modelId} already downloaded and complete`);
         return;
       } else {
-        console.log(
+        logger.log(
           `Model ${modelId} exists but incomplete, removing partial download`
         );
         await RNFS.unlink(filePath);
@@ -178,10 +179,10 @@ class LocalLlamaService {
     }
 
     try {
-      console.log(
+      logger.log(
         `🚀 Starting download for ${model.name} from ${model.downloadUrl}`
       );
-      console.log(`📁 Downloading to: ${filePath}`);
+      logger.log(`📁 Downloading to: ${filePath}`);
 
       const { promise } = RNFS.downloadFile({
         fromUrl: model.downloadUrl,
@@ -191,7 +192,7 @@ class LocalLlamaService {
         cacheable: true, // Allow caching in shared NSURLCache (iOS)
         progressDivider: 1, // Report progress for every byte written
         begin: res => {
-          console.log(`📋 Download begin for ${model.name}:`, {
+          logger.log(`📋 Download begin for ${model.name}:`, {
             jobId: res.jobId,
             statusCode: res.statusCode,
             contentLength: res.contentLength,
@@ -211,7 +212,7 @@ class LocalLlamaService {
         progress: res => {
           const progressPercent =
             res.contentLength > 0 ? res.bytesWritten / res.contentLength : 0;
-          console.log(
+          logger.log(
             `📊 Download progress: ${Math.round(progressPercent * 100)}% (${
               res.bytesWritten
             }/${res.contentLength})`
@@ -229,7 +230,7 @@ class LocalLlamaService {
       });
 
       await promise;
-      console.log(`Successfully downloaded ${model.name}`);
+      logger.log(`Successfully downloaded ${model.name}`);
     } catch (error) {
       console.error(`Error downloading model ${modelId}:`, error);
 
@@ -261,7 +262,7 @@ class LocalLlamaService {
       const exists = await RNFS.exists(filePath);
       if (exists) {
         await RNFS.unlink(filePath);
-        console.log(`Deleted model ${model.name}`);
+        logger.log(`Deleted model ${model.name}`);
 
         // If this was the current model, release the context
         if (this.currentModelId === modelId) {
@@ -309,7 +310,7 @@ class LocalLlamaService {
         );
       }
 
-      console.log(`Initializing ${model.name}...`);
+      logger.log(`Initializing ${model.name}...`);
 
       // Get absolute path for iOS compatibility
       const stats = await RNFS.stat(filePath);
@@ -325,7 +326,7 @@ class LocalLlamaService {
 
       try {
         this.context = await initLlama(initParams);
-        console.log(`Successfully initialized ${model.name}`);
+        logger.log(`Successfully initialized ${model.name}`);
       } catch (initError) {
         console.error(`Failed to initialize with GPU, trying CPU-only mode...`);
 
@@ -338,7 +339,7 @@ class LocalLlamaService {
         };
 
         this.context = await initLlama(cpuParams);
-        console.log(`Successfully initialized ${model.name} in CPU mode`);
+        logger.log(`Successfully initialized ${model.name} in CPU mode`);
       }
 
       this.currentModelId = modelId;
@@ -405,7 +406,7 @@ class LocalLlamaService {
     if (this.context) {
       try {
         await this.context.release();
-        console.log('Released llama context');
+        logger.log('Released llama context');
       } catch (error) {
         console.error('Error releasing context:', error);
       }

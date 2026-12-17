@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Alert } from 'react-native';
 import { LocalModel, LocalModelDownloadProgress } from '../types';
 import LocalLlamaService from '../services/LocalLlamaService';
+import { logger } from '../utils/logger';
 
 interface UseLocalModelsReturn {
   // State
@@ -73,7 +74,7 @@ export const useLocalModels = (
 
   const downloadModel = useCallback(async (modelId: string) => {
     try {
-      console.log('🚀 Starting download for model:', modelId);
+      logger.log('🚀 Starting download for model:', modelId);
 
       // Initialize progress state
       const initialProgress = {
@@ -94,7 +95,7 @@ export const useLocalModels = (
       await LocalLlamaService.downloadModel(modelId, progressData => {
         const now = Date.now();
 
-        console.log('🔄 Settings received progress:', {
+        logger.log('🔄 Settings received progress:', {
           modelId: progressData.modelId,
           percentage: Math.round(progressData.progress * 100),
           bytes: `${progressData.bytesWritten}/${progressData.contentLength}`,
@@ -111,7 +112,7 @@ export const useLocalModels = (
         ) {
           lastUpdateTime = now;
 
-          console.log('📊 Updating UI with progress:', {
+          logger.log('📊 Updating UI with progress:', {
             modelId: progressData.modelId,
             percentage: Math.round(progressData.progress * 100),
           });
@@ -123,7 +124,7 @@ export const useLocalModels = (
         }
       });
 
-      console.log('✅ Download completed for model:', modelId);
+      logger.log('✅ Download completed for model:', modelId);
 
       // Refresh models list
       await loadLocalModels();

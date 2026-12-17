@@ -6,6 +6,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { TTSVoiceHelper, VoiceAvailability } from '../utils/TTSVoiceHelper';
 import { useTheme } from '../contexts/ThemeContext';
 
@@ -93,11 +94,17 @@ const VoiceQualityChecker: React.FC<VoiceQualityCheckerProps> = ({
         <Text style={styles.title}>Voice Quality</Text>
         {allHighQuality ? (
           <View style={styles.badge}>
-            <Text style={styles.badgeTextGood}>✓ High Quality</Text>
+            <Text style={styles.badgeTextGood}>
+              <Icon name="check" size={14} color={theme.colors.background} />{' '}
+              High Quality
+            </Text>
           </View>
         ) : (
           <View style={[styles.badge, styles.badgeWarning]}>
-            <Text style={styles.badgeTextWarning}>⚠ Can Improve</Text>
+            <Text style={styles.badgeTextWarning}>
+              <Icon name="warning" size={14} color={theme.colors.text} />{' '}
+              Can Improve
+            </Text>
           </View>
         )}
       </View>
@@ -110,7 +117,12 @@ const VoiceQualityChecker: React.FC<VoiceQualityCheckerProps> = ({
               <View style={styles.languageStatus}>
                 {availability.hasHighQuality ? (
                   <>
-                    <Text style={styles.qualityGood}>✓</Text>
+                    <Icon
+                      name="check"
+                      size={16}
+                      color={theme.colors.success}
+                      style={styles.qualityGood}
+                    />
                     {availability.voiceName && (
                       <Text style={styles.voiceName}>
                         {availability.voiceName}
@@ -131,6 +143,7 @@ const VoiceQualityChecker: React.FC<VoiceQualityCheckerProps> = ({
           style={styles.button}
           onPress={handleDownloadPrompt}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.buttonText}>Download Better Voices</Text>
         </TouchableOpacity>

@@ -42,30 +42,31 @@ const Dropdown: React.FC<DropdownProps> = ({
     setIsVisible(false);
   };
 
-  const renderItem = ({ item }: { item: DropdownItem }) => (
-    <TouchableOpacity
-      style={[
-        styles.modalItem,
-        item.value === selectedValue && styles.selectedItem,
-      ]}
-      onPress={() => handleItemPress(item.value)}
-    >
-      <Text
-        style={[
-          styles.modalItemText,
-          item.value === selectedValue && styles.selectedItemText,
-        ]}
+  const renderItem = ({ item }: { item: DropdownItem }) => {
+    const selected = item.value === selectedValue;
+    return (
+      <TouchableOpacity
+        style={[styles.modalItem, selected && styles.selectedItem]}
+        onPress={() => handleItemPress(item.value)}
+        accessibilityRole="menuitem"
+        accessibilityState={{ selected }}
       >
-        {item.label}
-      </Text>
-    </TouchableOpacity>
-  );
+        <Text
+          style={[styles.modalItemText, selected && styles.selectedItemText]}
+        >
+          {item.label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <>
       <TouchableOpacity
         style={[styles.dropdown, style]}
         onPress={() => setIsVisible(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`Select ${placeholder}, currently ${displayText}`}
       >
         <Text
           style={[styles.dropdownText, !selectedItem && styles.placeholderText]}

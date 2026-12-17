@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import SettingsItem from '../SettingsItem';
 import Dropdown, { DropdownItem } from '../Dropdown';
 import { FormData, ServerStatusState } from '../../hooks/useSettingsForm';
@@ -74,6 +75,7 @@ const BasicSettingsForm: React.FC<BasicSettingsFormProps> = ({
           onChangeText={value => onUpdateFormData('apiKey', value)}
           placeholder="Enter API Key"
           secureTextEntry
+          accessibilityLabel="API Key"
         />
       </SettingsItem>
 
@@ -85,6 +87,7 @@ const BasicSettingsForm: React.FC<BasicSettingsFormProps> = ({
           placeholder="e.g., http://192.168.1.100:11434"
           keyboardType="url"
           autoCapitalize="none"
+          accessibilityLabel="AI Server URL (include port)"
         />
         <Text style={styles.helpText}>
           Enter the full URL including port number for your AI server (Ollama,
@@ -103,17 +106,34 @@ const BasicSettingsForm: React.FC<BasicSettingsFormProps> = ({
                   serverStatus.status === 'error' && styles.serverStatusError,
                 ]}
               >
-                {serverStatus.status === 'success'
-                  ? '✅ Server reachable'
-                  : serverStatus.status === 'error'
-                  ? '⚠️ Server error'
-                  : 'Server status unknown'}
+                {serverStatus.status === 'success' ? (
+                  <>
+                    <Icon
+                      name="check-circle"
+                      size={14}
+                      color={theme.colors.success}
+                    />{' '}
+                    Server reachable
+                  </>
+                ) : serverStatus.status === 'error' ? (
+                  <>
+                    <Icon
+                      name="warning"
+                      size={14}
+                      color={theme.colors.error}
+                    />{' '}
+                    Server error
+                  </>
+                ) : (
+                  'Server status unknown'
+                )}
               </Text>
             )}
           </View>
           <TouchableOpacity
             onPress={refreshServerModels}
             style={styles.refreshButton}
+            accessibilityRole="button"
           >
             <Text style={styles.refreshButtonText}>Refresh models</Text>
           </TouchableOpacity>
@@ -151,6 +171,7 @@ const BasicSettingsForm: React.FC<BasicSettingsFormProps> = ({
           onChangeText={value => onUpdateFormData('username', value)}
           placeholder="Enter Username"
           autoCapitalize="none"
+          accessibilityLabel="Username"
         />
       </SettingsItem>
     </>

@@ -5,11 +5,11 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  Alert,
   BackHandler,
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp, useFocusEffect } from '@react-navigation/native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 
@@ -35,7 +35,11 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
   const { results, exercises } = route.params;
   const { theme } = useTheme();
 
-  const successCount = results.filter(result => result).length;
+  const successCount = results.filter(result => result === 'correct').length;
+  const incorrectCount = results.filter(
+    result => result === 'incorrect'
+  ).length;
+  const skippedCount = results.filter(result => result === 'skipped').length;
 
   // Handle back button press - on summary screen, just go to main menu without warning
   const handleBackPress = useCallback(() => {
@@ -86,13 +90,24 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
 
       <View style={styles.statsContainer}>
         <View style={styles.statCard}>
-          <Text style={styles.statNumber}>{successCount}</Text>
-          <Text style={styles.statLabel}>Completed</Text>
+          <Text style={[styles.statNumber, { color: theme.colors.success }]}>
+            {successCount}
+          </Text>
+          <Text style={styles.statLabel}>Correct</Text>
         </View>
 
         <View style={styles.statCard}>
-          <Text style={styles.statNumber}>{totalCount}</Text>
-          <Text style={styles.statLabel}>Total</Text>
+          <Text style={[styles.statNumber, { color: theme.colors.error }]}>
+            {incorrectCount}
+          </Text>
+          <Text style={styles.statLabel}>Incorrect</Text>
+        </View>
+
+        <View style={styles.statCard}>
+          <Text style={[styles.statNumber, { color: theme.colors.warning }]}>
+            {skippedCount}
+          </Text>
+          <Text style={styles.statLabel}>Skipped</Text>
         </View>
 
         <View style={styles.statCard}>
@@ -103,21 +118,49 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
 
       <View style={styles.resultsContainer}>
         <Text style={styles.resultsTitle}>Challenge Results:</Text>
-        {exercises.map((exercise, index) => (
-          <View key={index} style={styles.resultItem}>
-            <View style={styles.resultIcon}>
-              <Text style={styles.resultEmoji}>
-                {results[index] ? '✅' : '❌'}
+        {exercises.map((exercise, index) => {
+          const itemResult = results[index];
+          const resultIconName =
+            itemResult === 'correct'
+              ? 'check-circle'
+              : itemResult === 'skipped'
+                ? 'skip-next'
+                : 'cancel';
+          const resultColor =
+            itemResult === 'correct'
+              ? theme.colors.success
+              : itemResult === 'skipped'
+                ? theme.colors.warning
+                : theme.colors.error;
+
+          const resultStatusText =
+            itemResult === 'correct'
+              ? 'Correct'
+              : itemResult === 'skipped'
+                ? 'Skipped'
+                : 'Incorrect';
+
+          return (
+            <View
+              key={index}
+              style={styles.resultItem}
+              accessibilityLabel={`Exercise ${index + 1}: ${resultStatusText}`}
+            >
+              <View style={styles.resultIcon}>
+                <Icon name={resultIconName} size={24} color={resultColor} />
+              </View>
+              <View style={styles.resultDetails}>
+                <Text style={styles.resultTitle}>
+                  Challenge {index + 1}: {exercise.topicName}
+                </Text>
+                <Text style={styles.resultType}>{exercise.exerciseType}</Text>
+              </View>
+              <Text style={[styles.resultStatus, { color: resultColor }]}>
+                {resultStatusText}
               </Text>
             </View>
-            <View style={styles.resultDetails}>
-              <Text style={styles.resultTitle}>
-                Challenge {index + 1}: {exercise.topicName}
-              </Text>
-              <Text style={styles.resultType}>{exercise.exerciseType}</Text>
-            </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
       <View style={styles.encouragementContainer}>
@@ -133,6 +176,7 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
             navigation.navigate('ExerciseShuffleStart', { exercises: [] })
           }
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.shuffleAgainButtonText}>Shuffle Again</Text>
         </TouchableOpacity>
@@ -141,6 +185,7 @@ const ExerciseShuffleSummaryScreen: React.FC<Props> = ({
           style={styles.mainMenuButton}
           onPress={() => navigation.navigate('MainMenu')}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.mainMenuButtonText}>Back to Main Menu</Text>
         </TouchableOpacity>
@@ -182,9 +227,11 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     },
     statsContainer: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       justifyContent: 'space-around',
       width: '100%',
       marginBottom: currentTheme.spacing.xl,
+      rowGap: currentTheme.spacing.base,
     },
     statCard: {
       backgroundColor: currentTheme.colors.surface,
@@ -228,9 +275,6 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     resultIcon: {
       marginRight: currentTheme.spacing.base,
     },
-    resultEmoji: {
-      fontSize: 24,
-    },
     resultDetails: {
       flex: 1,
     },
@@ -244,6 +288,11 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       fontSize: currentTheme.typography.fontSizes.sm,
       color: currentTheme.colors.textSecondary,
       textTransform: 'capitalize',
+    },
+    resultStatus: {
+      fontSize: currentTheme.typography.fontSizes.sm,
+      fontWeight: currentTheme.typography.fontWeights.semibold,
+      marginLeft: currentTheme.spacing.base,
     },
     encouragementContainer: {
       marginBottom: currentTheme.spacing.xl,

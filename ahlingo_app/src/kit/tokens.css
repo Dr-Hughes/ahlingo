@@ -1,0 +1,57 @@
+/* Design tokens, taken from dr-hughes.uk packages/theme/base.css (Nord-derived). Edit here, not in an app. */
+:root {
+  --font-ui: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --ink: #2e3440;
+  --ink-soft: #4c566a;
+  --page: #f3f5f9;
+  --surface: #ffffff;
+  --snow-1: #e5e9f0;
+  --snow-2: #d8dee9;
+  --line: #c9d1de;
+
+  --frost: #5e81ac;
+  --frost-deep: #506a8c;
+  --go: #2f7a46;
+  --stop: #a8424d;
+  --sun: #ebcb8b;
+  --sun-dark: #c9a55b;
+  --plum: #8a6a8a;
+
+  --focus: #506a8c;
+  --radius: 16px;
+  --shadow: 0 2px 0 rgb(46 52 64 / 0.06), 0 8px 24px rgb(46 52 64 / 0.08);
+  --shadow-hover: 0 2px 0 rgb(46 52 64 / 0.06), 0 12px 32px rgb(46 52 64 / 0.14);
+  --tint: color-mix(in srgb, var(--frost) 12%, var(--surface));
+
+  color-scheme: light dark;
+}
+
+/* Dark: Nord Polar Night. `data-theme` forces a mode; otherwise follow the system. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ink: #e5e9f0;
+    --ink-soft: #aab3c5;
+    --page: #20242d;
+    --surface: #2e3440;
+    --snow-1: #3b4252;
+    --snow-2: #434c5e;
+    --line: #4c566a;
+    --frost: #81a1c1;
+    --frost-deep: #88c0d0;
+    --go: #8fbf8f;
+    --stop: #d9838d;
+    --sun: #ebcb8b;
+    --sun-dark: #d6b36a;
+    --plum: #b48ead;
+    --focus: #88c0d0;
+    --shadow: 0 2px 0 rgb(0 0 0 / 0.2), 0 8px 24px rgb(0 0 0 / 0.3);
+    --shadow-hover: 0 2px 0 rgb(0 0 0 / 0.2), 0 12px 32px rgb(0 0 0 / 0.45);
+  }
+}
+:root[data-theme='dark'] {
+  --ink: #e5e9f0; --ink-soft: #aab3c5; --page: #20242d; --surface: #2e3440; --snow-1: #3b4252; --snow-2: #434c5e;
+  --line: #4c566a; --frost: #81a1c1; --frost-deep: #88c0d0; --go: #8fbf8f; --stop: #d9838d; --sun-dark: #d6b36a; --plum: #b48ead; --focus: #88c0d0;
+  --shadow: 0 2px 0 rgb(0 0 0 / 0.2), 0 8px 24px rgb(0 0 0 / 0.3); --shadow-hover: 0 2px 0 rgb(0 0 0 / 0.2), 0 12px 32px rgb(0 0 0 / 0.45);
+}

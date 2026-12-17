@@ -80,14 +80,17 @@ class ConversationConverter(ExerciseConverter):
         threshold: float = 0.6,
     ) -> Tuple[bool, str]:
         """Check if conversation exercise is too similar to existing ones."""
-        new_summary = new_exercise.get(
-            "conversation_summary", new_exercise.get("summary", "")
+        new_summary = (
+            new_exercise.get("conversation_summary", new_exercise.get("summary", ""))
+            or ""
         )
 
         for existing in existing_exercises:
-            existing_summary = existing.get(
-                "conversation_summary", existing.get("summary", "")
+            existing_summary = (
+                existing.get("conversation_summary", existing.get("summary", "")) or ""
             )
+            if not new_summary or not existing_summary:
+                continue
 
             # Check for exact match
             if new_summary.lower() == existing_summary.lower():
@@ -139,26 +142,12 @@ class ConversationConverter(ExerciseConverter):
 
     def get_validation_prompt(self, exercise_text: str) -> str:
         """Generate validation prompt for conversation exercises."""
-        return f"""You are a language learning expert. Please validate this {self.language} conversation exercise for {self.level} level learners.
+        return f"""Review this {self.language} conversation exercise for {self.level} level learners.
 
-EXERCISE TO VALIDATE:
+EXERCISE:
 {exercise_text}
 
-Please evaluate the following aspects and respond with ONLY a JSON object using exactly these field names with true/false values:
-
-{{
-  "is_correct_language": true or false (Is all the {self.language} text actually in {self.language}?),
-  "has_correct_grammar": true or false (Is the {self.language} grammar correct?),
-  "is_translation_accurate": true (N/A for conversations - always set to true),
-  "is_culturally_appropriate": true or false (Is the content culturally appropriate?),
-  "has_natural_dialogue": true or false (Does the conversation flow naturally between speakers?),
-  "appropriate_for_level": true or false (Is the difficulty appropriate for {self.level} learners?),
-  "is_educational_quality": true or false (Is this good quality for language learning?),
-  "overall_quality_score": integer from 1 to 10 (10 = excellent),
-  "issues_found": ["list", "of", "specific", "problems", "found"] or [] if none
-}}
-
-CRITICAL: Use only true/false (not True/False or null). Return only the JSON object, no other text."""
+Assess: whether all dialogue is really {self.language}; grammar; cultural appropriateness; whether the dialogue flows naturally; whether the difficulty suits {self.level} learners; and overall educational quality. For a conversation, is_translation_accurate refers to the summary matching the dialogue. List every concrete problem in issues_found and give an overall_quality_score from 1 (unusable) to 10 (excellent). Fill in every field of the provided schema."""
 
 
 class PairConverter(ExerciseConverter):
@@ -242,26 +231,12 @@ class PairConverter(ExerciseConverter):
 
     def get_validation_prompt(self, exercise_text: str) -> str:
         """Generate validation prompt for word pair exercises."""
-        return f"""You are a language learning expert. Please validate these {self.language} word pairs for {self.level} level learners.
+        return f"""Review these English-{self.language} word pairs for {self.level} level learners.
 
-EXERCISE TO VALIDATE:
+EXERCISE:
 {exercise_text}
 
-Please evaluate the following aspects and respond with ONLY a JSON object using exactly these field names with true/false values:
-
-{{
-  "is_correct_language": true or false (Is all the {self.language} text actually in {self.language}?),
-  "has_correct_grammar": true or false (Are the {self.language} words/phrases grammatically correct?),
-  "translation_pairs_correct": true or false (Are all English-{self.language} pairs accurate translations?),
-  "is_culturally_appropriate": true or false (Is the vocabulary culturally appropriate?),
-  "appropriate_vocabulary_level": true or false (Is the vocabulary appropriate for {self.level} learners?),
-  "is_educational_quality": true or false (Are these useful for language learning?),
-  "is_translation_accurate": true or false (Same as translation_pairs_correct),
-  "overall_quality_score": integer from 1 to 10 (10 = excellent),
-  "issues_found": ["list", "of", "specific", "problems", "found"] or [] if none
-}}
-
-CRITICAL: Use only true/false (not True/False or null). Return only the JSON object, no other text."""
+Assess: whether the {self.language} side is really {self.language}; spelling/grammar of each word or phrase; whether every pair is an accurate translation (translation_pairs_correct and is_translation_accurate); cultural appropriateness; whether the vocabulary suits {self.level} learners; and usefulness. List every concrete problem in issues_found and give an overall_quality_score from 1 (unusable) to 10 (excellent). Fill in every field of the provided schema."""
 
 
 class TranslationConverter(ExerciseConverter):
@@ -327,26 +302,12 @@ class TranslationConverter(ExerciseConverter):
 
     def get_validation_prompt(self, exercise_text: str) -> str:
         """Generate validation prompt for translation exercises."""
-        return f"""You are a language learning expert. Please validate this translation exercise for {self.level} level learners.
+        return f"""Review this English-{self.language} translation exercise for {self.level} level learners.
 
-EXERCISE TO VALIDATE:
+EXERCISE:
 {exercise_text}
 
-Please evaluate the following aspects and respond with ONLY a JSON object using exactly these field names with true/false values:
-
-{{
-  "is_correct_language": true or false (Is the {self.language} text actually in {self.language}?),
-  "has_correct_grammar": true or false (Is the {self.language} grammar correct?),
-  "is_translation_accurate": true or false (Is the translation between English and {self.language} accurate?),
-  "preserves_meaning": true or false (Does the translation preserve the original meaning?),
-  "uses_natural_language": true or false (Does the {self.language} translation sound natural and idiomatic?),
-  "is_culturally_appropriate": true or false (Is the content culturally appropriate?),
-  "is_educational_quality": true or false (Is this useful for language learning?),
-  "overall_quality_score": integer from 1 to 10 (10 = excellent),
-  "issues_found": ["list", "of", "specific", "problems", "found"] or [] if none
-}}
-
-CRITICAL: Use only true/false (not True/False or null). Return only the JSON object, no other text."""
+Assess: whether the {self.language} text is really {self.language}; its grammar; whether the translation is accurate and preserves the meaning (tense, number, formality); whether it sounds natural and idiomatic; cultural appropriateness; and usefulness. List every concrete problem in issues_found and give an overall_quality_score from 1 (unusable) to 10 (excellent). Fill in every field of the provided schema."""
 
 
 class FillInBlankConverter(ExerciseConverter):
@@ -413,30 +374,12 @@ class FillInBlankConverter(ExerciseConverter):
 
     def get_validation_prompt(self, exercise_text: str) -> str:
         """Generate validation prompt for fill-in-blank exercises."""
-        return f"""You are a language learning expert. Please validate this {self.language} fill-in-blank exercise for {self.level} level learners.
+        return f"""Review this {self.language} fill-in-the-blank exercise for {self.level} level learners.
 
-EXERCISE TO VALIDATE:
+EXERCISE:
 {exercise_text}
 
-Please evaluate the following aspects and respond with ONLY a JSON object using exactly these field names with true/false values:
-
-{{
-  "is_correct_language": true or false (Is the {self.language} text actually in {self.language}?),
-  "has_correct_grammar": true or false (Is the {self.language} grammar correct?),
-  "is_translation_accurate": true or false (Does the English translation accurately convey the meaning?),
-  "translation_matches_original": true or false (Does the English translation match the meaning of the complete {self.language} sentence?),
-  "translation_has_no_blanks": true or false (CRITICAL - Does the English translation contain NO blanks or underscores? It must be a complete sentence),
-  "answer_options_appropriate": true or false (Are the answer options appropriate and at the right difficulty level?),
-  "is_unambiguous": true or false (CRITICAL - Is there only ONE clearly correct answer? Check if multiple options could work),
-  "is_culturally_appropriate": true or false (Is the content culturally appropriate?),
-  "is_educational_quality": true or false (Is this useful for language learning?),
-  "overall_quality_score": integer from 1 to 10 (10 = excellent, MAXIMUM 5 for ambiguous exercises - if is_unambiguous is false, score MUST be ≤5),
-  "issues_found": ["list", "of", "specific", "problems", "found"] or [] if none
-}}
-
-AMBIGUITY CHECK: If you can imagine a scenario where multiple answer options could reasonably fit in the sentence, mark is_unambiguous as false and explain why in issues_found.
-
-CRITICAL: Use only true/false (not True/False or null). Return only the JSON object, no other text."""
+Assess: whether the sentence is really {self.language} and grammatical with the correct answer filled in; whether the English translation matches the complete sentence and contains no blanks/underscores; whether the options suit the level; and above all whether it is UNAMBIGUOUS -- if either incorrect option could also reasonably fit the blank, set is_unambiguous to false, explain why in issues_found, and give an overall_quality_score of at most 5. List every concrete problem in issues_found and give an overall_quality_score from 1 (unusable) to 10 (excellent). Fill in every field of the provided schema."""
 
 
 def get_converter(exercise_type: str, language: str, level: str) -> ExerciseConverter:

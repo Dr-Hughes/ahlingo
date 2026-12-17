@@ -1,4 +1,5 @@
 import { ChatMessage } from './ChatService';
+import { logger } from '../utils/logger';
 
 export interface OpenAIMessage {
   role: 'system' | 'user' | 'assistant';
@@ -49,6 +50,60 @@ export class OpenAIService {
     'https://api.openai.com/v1/chat/completions';
   private static readonly REQUEST_TIMEOUT = 30000;
 
+  /**
+   * Validates and resolves the API URL to actually send requests (and the
+   * API key) to.
+   *
+   * The server URL comes from user settings, so before it's used to send
+   * the API key anywhere, it's checked to be a structurally valid http(s)
+   * URL -- this rejects malformed values and dangerous schemes (e.g.
+   * `javascript:`, `file:`, `data:`) that could otherwise cause the key to
+   * be sent somewhere unintended. This intentionally does not restrict
+   * *which* http(s) host can be used, since this app talks to arbitrary
+   * self-hosted local LLM servers.
+   */
+  private static resolveApiUrl(rawUrl?: string): string {
+    const trimmed = rawUrl?.trim();
+    if (!trimmed) {
+      return this.DEFAULT_API_URL;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(
+        'Invalid AI Server URL in settings. Please enter a valid http or https URL.'
+      );
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(
+        'AI Server URL in settings must use the http or https protocol.'
+      );
+    }
+
+    if (!parsed.hostname) {
+      throw new Error(
+        'Invalid AI Server URL in settings. Please enter a valid http or https URL.'
+      );
+    }
+
+    let apiUrl = trimmed;
+    // If the URL doesn't end with the chat completions endpoint, add it
+    if (
+      apiUrl !== this.DEFAULT_API_URL &&
+      !apiUrl.includes('/chat/completions')
+    ) {
+      // Remove trailing slash if present
+      apiUrl = apiUrl.replace(/\/$/, '');
+      // Add the OpenAI-compatible endpoint
+      apiUrl = `${apiUrl}/v1/chat/completions`;
+    }
+
+    return apiUrl;
+  }
+
   static generateSystemPrompt(language: string, difficulty: string): string {
     return `You are a language learning assistant. Always attempt to speak in ${language} at ${difficulty} level. Encourage the user to learn and practice in ${language}. Respond in English when specifically asked by the user. Keep sentences short`;
   }
@@ -82,28 +137,14 @@ export class OpenAIService {
     model: string = 'qwen/qwen3-4b'
   ): Promise<string> {
     try {
-      let apiUrl = settings.apiUrl || this.DEFAULT_API_URL;
+      const apiUrl = this.resolveApiUrl(settings.apiUrl);
 
-      // If the URL doesn't end with the chat completions endpoint, add it
-      if (
-        apiUrl !== this.DEFAULT_API_URL &&
-        !apiUrl.includes('/chat/completions')
-      ) {
-        // Remove trailing slash if present
-        apiUrl = apiUrl.replace(/\/$/, '');
-        // Add the OpenAI-compatible endpoint for Ollama
-        apiUrl = `${apiUrl}/v1/chat/completions`;
-      }
-
-      // Log API connection details (without exposing the full API key)
-      console.log('🔗 OpenAI API Connection Details:');
-      console.log('  URL:', apiUrl);
-      console.log('  Model:', model);
-      console.log(
-        '  API Key:',
-        settings.apiKey ? `${settings.apiKey.substring(0, 10)}...` : 'NOT SET'
-      );
-      console.log('  Messages count:', messages.length);
+      // Log API connection details (without exposing the API key)
+      logger.log('🔗 OpenAI API Connection Details:');
+      logger.log('  URL:', apiUrl);
+      logger.log('  Model:', model);
+      logger.log('  API Key:', settings.apiKey ? 'SET' : 'NOT SET');
+      logger.log('  Messages count:', messages.length);
 
       const requestBody: OpenAICompletionRequest = {
         model,
@@ -206,28 +247,14 @@ export class OpenAIService {
     const controller = new AbortController();
 
     try {
-      let apiUrl = settings.apiUrl || this.DEFAULT_API_URL;
+      const apiUrl = this.resolveApiUrl(settings.apiUrl);
 
-      // If the URL doesn't end with the chat completions endpoint, add it
-      if (
-        apiUrl !== this.DEFAULT_API_URL &&
-        !apiUrl.includes('/chat/completions')
-      ) {
-        // Remove trailing slash if present
-        apiUrl = apiUrl.replace(/\/$/, '');
-        // Add the OpenAI-compatible endpoint for Ollama
-        apiUrl = `${apiUrl}/v1/chat/completions`;
-      }
-
-      // Log API connection details (without exposing the full API key)
-      console.log('🔗 OpenAI API Streaming Connection Details:');
-      console.log('  URL:', apiUrl);
-      console.log('  Model:', model);
-      console.log(
-        '  API Key:',
-        settings.apiKey ? `${settings.apiKey.substring(0, 10)}...` : 'NOT SET'
-      );
-      console.log('  Messages count:', messages.length);
+      // Log API connection details (without exposing the API key)
+      logger.log('🔗 OpenAI API Streaming Connection Details:');
+      logger.log('  URL:', apiUrl);
+      logger.log('  Model:', model);
+      logger.log('  API Key:', settings.apiKey ? 'SET' : 'NOT SET');
+      logger.log('  Messages count:', messages.length);
 
       const requestBody: OpenAICompletionRequest = {
         model,
@@ -269,7 +296,7 @@ export class OpenAIService {
         );
       }
 
-      console.log('✅ Received response:', {
+      logger.log('✅ Received response:', {
         status: response.status,
         headers: Object.fromEntries(response.headers.entries()),
         hasBody: !!response.body,
@@ -277,7 +304,7 @@ export class OpenAIService {
 
       // React Native's fetch doesn't support ReadableStream, use XMLHttpRequest for streaming
       if (!response.body) {
-        console.log(
+        logger.log(
           '📱 Using XMLHttpRequest for React Native streaming compatibility'
         );
 
@@ -290,7 +317,7 @@ export class OpenAIService {
           // Set up abort controller integration
           const abortHandler = () => {
             xhr.abort();
-            console.log('🛑 XMLHttpRequest aborted');
+            logger.log('🛑 XMLHttpRequest aborted');
           };
 
           controller.signal.addEventListener('abort', abortHandler);
@@ -320,7 +347,7 @@ export class OpenAIService {
               const newChunk = newText.slice(buffer.length);
 
               if (newChunk) {
-                console.log('📥 XHR chunk received:', newChunk.length, 'chars');
+                logger.log('📥 XHR chunk received:', newChunk.length, 'chars');
                 buffer = newText;
 
                 // Process complete lines
@@ -331,7 +358,7 @@ export class OpenAIService {
                     const data = line.slice(6).trim();
 
                     if (data === '[DONE]') {
-                      console.log('✅ Stream finished with [DONE]');
+                      logger.log('✅ Stream finished with [DONE]');
                       if (!isCompleted) {
                         isCompleted = true;
                         callbacks.onComplete(fullContent);
@@ -348,7 +375,7 @@ export class OpenAIService {
 
                     try {
                       const parsed = JSON.parse(data);
-                      console.log('📦 Received streaming data:', parsed);
+                      logger.log('📦 Received streaming data:', parsed);
 
                       const delta = parsed.choices?.[0]?.delta;
                       if (delta?.content) {
@@ -359,7 +386,7 @@ export class OpenAIService {
 
                       const finishReason = parsed.choices?.[0]?.finish_reason;
                       if (finishReason) {
-                        console.log(
+                        logger.log(
                           '✅ Stream finished with reason:',
                           finishReason
                         );
@@ -399,7 +426,7 @@ export class OpenAIService {
               }
 
               if (xhr.readyState === XMLHttpRequest.DONE) {
-                console.log(
+                logger.log(
                   '✅ XHR completed, final content length:',
                   fullContent.length
                 );
@@ -437,7 +464,7 @@ export class OpenAIService {
       }
 
       // Fallback for environments that support ReadableStream (shouldn't reach here in React Native)
-      console.log('📡 Using ReadableStream (likely not React Native)');
+      logger.log('📡 Using ReadableStream (likely not React Native)');
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let fullContent = '';
@@ -448,7 +475,7 @@ export class OpenAIService {
           const { done, value } = await reader.read();
 
           if (done) {
-            console.log(
+            logger.log(
               '✅ Stream completed, final content length:',
               fullContent.length
             );
@@ -556,9 +583,13 @@ export class OpenAIService {
 
     if (settings.apiUrl) {
       try {
-        new URL(settings.apiUrl);
-      } catch {
-        return { isValid: false, error: 'Invalid API URL format' };
+        this.resolveApiUrl(settings.apiUrl);
+      } catch (error) {
+        return {
+          isValid: false,
+          error:
+            error instanceof Error ? error.message : 'Invalid API URL format',
+        };
       }
     }
 

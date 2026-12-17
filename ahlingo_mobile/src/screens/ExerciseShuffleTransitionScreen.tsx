@@ -13,8 +13,13 @@ import {
   useFocusEffect,
   usePreventRemove,
 } from '@react-navigation/native';
-import { RootStackParamList, ExerciseShuffleContext } from '../types';
+import {
+  RootStackParamList,
+  ExerciseShuffleContext,
+  ShuffleResult,
+} from '../types';
 import { useTheme } from '../contexts/ThemeContext';
+import ShuffleProgressBar from '../components/ShuffleProgressBar';
 
 type ExerciseShuffleTransitionScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -38,7 +43,7 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
   const {
     currentChallenge,
     totalChallenges,
-    success,
+    result,
     nextExercise,
     results,
     exercises,
@@ -76,7 +81,7 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
   );
 
   // Prevent removal and show warning for navigation header back button
-  usePreventRemove(true, ({ data }) => {
+  usePreventRemove(true, ({ data: _data }) => {
     Alert.alert(
       'Exit Shuffle?',
       'Your progress will be lost if you exit now.',
@@ -91,9 +96,15 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
     );
   });
 
-  const message = success
-    ? 'Well done! Ready for the next?'
-    : "Keep trying, you've got this";
+  const message =
+    result === 'correct'
+      ? 'Well done! Ready for the next?'
+      : result === 'skipped'
+        ? 'No worries, on to the next one'
+        : "Keep trying, you've got this";
+
+  const resultIcon =
+    result === 'correct' ? '🎉' : result === 'skipped' ? '⏭️' : '💪';
 
   const buttonText = isLastExercise ? 'See Results' : 'Next Challenge';
 
@@ -113,8 +124,8 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
         isShuffleMode: true,
         currentChallenge: currentChallenge + 1,
         totalChallenges,
-        onComplete: (nextSuccess: boolean) => {
-          const updatedResults = [...results, nextSuccess];
+        onComplete: (nextResult: ShuffleResult) => {
+          const updatedResults = [...results, nextResult];
 
           if (currentChallenge + 1 >= totalChallenges) {
             // Last exercise completed, go to summary
@@ -128,7 +139,7 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
             navigation.navigate('ExerciseShuffleTransition', {
               currentChallenge: currentChallenge + 1,
               totalChallenges,
-              success: nextSuccess,
+              result: nextResult,
               nextExercise: upcomingExercise,
               results: updatedResults,
               exercises,
@@ -174,14 +185,15 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
   return (
     <View style={styles.container}>
       <View style={styles.content}>
-        <Text style={styles.icon}>{success ? '🎉' : '💪'}</Text>
+        <Text style={styles.icon}>{resultIcon}</Text>
 
         <Text style={styles.message}>{message}</Text>
 
         <View style={styles.progressIndicator}>
-          <Text style={styles.progressText}>
-            Challenge {currentChallenge}/{totalChallenges}
-          </Text>
+          <ShuffleProgressBar
+            current={currentChallenge}
+            total={totalChallenges}
+          />
         </View>
 
         {!isLastExercise && nextExercise && (
@@ -197,13 +209,17 @@ const ExerciseShuffleTransitionScreen: React.FC<Props> = ({
           style={[
             styles.continueButton,
             {
-              backgroundColor: success
-                ? theme.colors.success
-                : theme.colors.primary,
+              backgroundColor:
+                result === 'correct'
+                  ? theme.colors.success
+                  : result === 'skipped'
+                    ? theme.colors.warning
+                    : theme.colors.primary,
             },
           ]}
           onPress={handleContinue}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.continueButtonText}>{buttonText}</Text>
         </TouchableOpacity>
@@ -238,16 +254,9 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       marginBottom: currentTheme.spacing.xl,
     },
     progressIndicator: {
-      backgroundColor: currentTheme.colors.primary,
-      paddingVertical: currentTheme.spacing.base,
+      width: '100%',
       paddingHorizontal: currentTheme.spacing.lg,
-      borderRadius: currentTheme.borderRadius.lg,
       marginBottom: currentTheme.spacing.xl,
-    },
-    progressText: {
-      fontSize: currentTheme.typography.fontSizes.lg,
-      fontWeight: currentTheme.typography.fontWeights.bold,
-      color: currentTheme.colors.background,
     },
     nextExercisePreview: {
       backgroundColor: currentTheme.colors.surface,

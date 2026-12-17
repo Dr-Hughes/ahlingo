@@ -11,12 +11,17 @@ import {
 } from '../../test-utils/databaseSample';
 import { mockTheme } from '../../test-utils/mocks';
 
-jest.mock('../../services/RefactoredDatabaseService', () => ({
+jest.mock('../../services/DatabaseService', () => ({
   __esModule: true,
   getLanguages: jest.fn(),
   getDifficulties: jest.fn(),
+}));
+
+jest.mock('../../services/UserService', () => ({
+  __esModule: true,
   getUserId: jest.fn(),
   setUserSetting: jest.fn(),
+  DEFAULT_USERNAME: 'default_user',
 }));
 
 jest.mock('../../contexts/ThemeContext', () => ({
@@ -31,9 +36,11 @@ jest.mock('../../contexts/ThemeContext', () => ({
 const {
   getLanguages: mockGetLanguages,
   getDifficulties: mockGetDifficulties,
+} = jest.requireMock('../../services/DatabaseService');
+const {
   getUserId: mockGetUserId,
   setUserSetting: mockSetUserSetting,
-} = jest.requireMock('../../services/RefactoredDatabaseService');
+} = jest.requireMock('../../services/UserService');
 
 describe('WelcomeScreen', () => {
   const navigation = {

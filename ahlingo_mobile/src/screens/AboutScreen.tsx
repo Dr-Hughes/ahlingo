@@ -68,7 +68,8 @@ const AboutScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.header}>
           <HeaderIconButton
             onPress={() => navigation.navigate('MainMenu')}
-            icon="←"
+            icon="arrow-back"
+            accessibilityLabel="Go back"
             testID="back-button"
           />
           <Text style={styles.title}>About</Text>
@@ -107,6 +108,7 @@ const AboutScreen: React.FC<Props> = ({ navigation }) => {
             <TouchableOpacity
               style={styles.emailButton}
               onPress={handleEmailPress}
+              accessibilityRole="button"
               testID="contact-email-button"
             >
               <Text style={styles.emailIcon}>✉️</Text>
@@ -225,18 +227,6 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     emailAddress: {
       fontSize: currentTheme.typography.fontSizes.sm,
       color: 'rgba(255, 255, 255, 0.9)',
-    },
-    featuresSection: {
-      marginBottom: currentTheme.spacing.xl,
-    },
-    featuresList: {
-      marginTop: currentTheme.spacing.sm,
-    },
-    featureItem: {
-      fontSize: currentTheme.typography.fontSizes.base,
-      color: currentTheme.colors.textSecondary,
-      lineHeight: 26,
-      marginBottom: currentTheme.spacing.xs,
     },
   });
 

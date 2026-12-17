@@ -17,8 +17,8 @@ import { RootState } from '../store';
 import {
   getTopicsForStudy,
   getRandomMixedExercisesForTopic,
-  getUserContext,
-} from '../services/RefactoredDatabaseService';
+} from '../services/MixedExerciseService';
+import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 
 type StudyTopicSelectionScreenNavigationProp = NativeStackNavigationProp<
@@ -36,7 +36,7 @@ interface Props {
   route: StudyTopicSelectionScreenRouteProp;
 }
 
-const StudyTopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
+const StudyTopicSelectionScreen: React.FC<Props> = ({ navigation }) => {
   const { settings } = useSelector((state: RootState) => state.settings);
   const { theme } = useTheme();
   const [topics, setTopics] = useState<StudyTopicInfo[]>([]);
@@ -164,6 +164,8 @@ const StudyTopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
       style={styles.topicCard}
       onPress={() => handleTopicPress(item)}
       activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.topic}, ${item.percentage}% complete, ${item.completedExercises}/${item.totalExercises} exercises`}
     >
       <View style={styles.topicHeader}>
         <Text style={styles.topicTitle}>{item.topic}</Text>
@@ -183,7 +185,7 @@ const StudyTopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
           {item.completedExercises}/{item.totalExercises} exercises
         </Text>
         <View style={styles.exerciseTypes}>
-          {item.availableExerciseTypes.map((type, index) => (
+          {item.availableExerciseTypes.map(type => (
             <View key={type} style={styles.exerciseTypeBadge}>
               <Text style={styles.exerciseTypeText}>
                 {type === 'fill_in_blank' ? 'fill-in' : type}

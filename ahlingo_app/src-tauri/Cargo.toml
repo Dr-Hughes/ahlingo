@@ -1,0 +1,43 @@
+[package]
+name = "ahlingo"
+version = "0.1.0"
+description = "AhLingo language learning app"
+authors = ["Aoife Hughes"]
+license = ""
+repository = ""
+edition = "2024"
+default-run = "ahlingo"
+rust-version = "1.92"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "ahlingo_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-log = "2"
+tauri-plugin-http = "2"
+tauri-plugin-opener = "~2.7"
+rusqlite = { version = "0.44", features = ["bundled"] }
+thiserror = "2"
+sha2 = "0.11"
+unicode-normalization = "0.1"
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"], optional = true }
+tower-http = { version = "0.6", features = ["fs"], optional = true }
+
+[features]
+# `cargo run --features web --bin ahlingo-web`: the browser version (see src/bin/ahlingo-web.rs).
+web = ["dep:axum", "dep:tokio", "dep:tower-http", "tauri-plugin-http/stream"]
+
+[[bin]]
+name = "ahlingo-web"
+required-features = ["web"]

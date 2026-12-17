@@ -8,6 +8,7 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import TTSService from '../../services/TTSService';
 import { TTSVoiceHelper } from '../../utils/TTSVoiceHelper';
@@ -263,9 +264,15 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
       <TouchableOpacity
         style={styles.downloadButton}
         onPress={handleDownloadPrompt}
+        accessibilityRole="button"
       >
         <Text style={styles.downloadButtonText}>
-          📥 Download Premium Voices
+          <Icon
+            name="file-download"
+            size={16}
+            color={theme.colors.background}
+          />{' '}
+          Download Premium Voices
         </Text>
       </TouchableOpacity>
 
@@ -295,6 +302,7 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
               <TouchableOpacity
                 style={styles.languageHeader}
                 onPress={() => toggleLanguage(languageCode)}
+                accessibilityState={{ expanded: isExpanded }}
               >
                 <View style={styles.languageHeaderLeft}>
                   <Text style={styles.languageName}>{langName}</Text>
@@ -302,7 +310,19 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
                     {selectedVoiceDisplay}
                   </Text>
                 </View>
-                <Text style={styles.expandIcon}>{isExpanded ? '▼' : '▶'}</Text>
+                {isExpanded ? (
+                  <Icon
+                    name="expand-more"
+                    size={20}
+                    color={theme.colors.text}
+                  />
+                ) : (
+                  <Icon
+                    name="chevron-right"
+                    size={20}
+                    color={theme.colors.text}
+                  />
+                )}
               </TouchableOpacity>
 
               {isExpanded && (
@@ -314,6 +334,7 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
                       !selectedVoiceId && styles.voiceItemSelected,
                     ]}
                     onPress={() => handleVoiceSelect(languageCode, '')}
+                    accessibilityState={{ selected: !selectedVoiceId }}
                   >
                     <View style={styles.voiceInfo}>
                       <Text
@@ -329,7 +350,12 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
                       </Text>
                     </View>
                     {!selectedVoiceId && (
-                      <Text style={styles.checkmark}>✓</Text>
+                      <Icon
+                        name="check"
+                        size={18}
+                        color={theme.colors.success}
+                        style={styles.checkmark}
+                      />
                     )}
                   </TouchableOpacity>
 
@@ -352,6 +378,7 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
                           handleVoiceSelect(languageCode, voice.id)
                         }
                         disabled={!isAvailable}
+                        accessibilityState={{ selected: isSelected }}
                       >
                         <View style={styles.voiceInfo}>
                           <View style={styles.voiceNameRow}>
@@ -379,7 +406,14 @@ const TTSVoiceSettings: React.FC<TTSVoiceSettingsProps> = ({
                               </Text>
                             )}
                         </View>
-                        {isSelected && <Text style={styles.checkmark}>✓</Text>}
+                        {isSelected && (
+                          <Icon
+                            name="check"
+                            size={18}
+                            color={theme.colors.success}
+                            style={styles.checkmark}
+                          />
+                        )}
                       </TouchableOpacity>
                     );
                   })}

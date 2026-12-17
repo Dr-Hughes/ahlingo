@@ -8,6 +8,7 @@
  */
 
 import { SQLiteDatabase } from 'react-native-sqlite-storage';
+import { logger } from '../utils/logger';
 
 export interface Migration {
   version: number;
@@ -23,34 +24,46 @@ export const USER_SCHEMA_MIGRATIONS: Migration[] = [
   {
     version: 1,
     description: 'Initial user schema',
-    up: async (db: SQLiteDatabase) => {
+    up: async (_db: SQLiteDatabase) => {
       // Version 1 is already created by the split script
       // This migration is just for documentation
-      console.log('User schema v1: Initial schema from split');
+      logger.log('User schema v1: Initial schema from split');
     },
   },
 
-  // Example future migrations:
-  // {
-  //   version: 2,
-  //   description: 'Add email field to users',
-  //   up: async (db: SQLiteDatabase) => {
-  //     await db.executeSql(`
-  //       ALTER TABLE users ADD COLUMN email TEXT;
-  //     `);
-  //   },
-  // },
-  //
-  // {
-  //   version: 3,
-  //   description: 'Add index on user_exercise_attempts',
-  //   up: async (db: SQLiteDatabase) => {
-  //     await db.executeSql(`
-  //       CREATE INDEX IF NOT EXISTS idx_attempts_user_exercise
-  //       ON user_exercise_attempts(user_id, exercise_id);
-  //     `);
-  //   },
-  // },
+  {
+    version: 2,
+    description:
+      'Add stable exercise_name identity to attempts for content-DB-update safety',
+    up: async (db: SQLiteDatabase) => {
+      await db.executeSql(
+        `ALTER TABLE user_exercise_attempts ADD COLUMN exercise_name TEXT`
+      );
+      await db.executeSql(`
+        UPDATE user_exercise_attempts
+        SET exercise_name = (
+          SELECT ei.exercise_name FROM content.exercises_info ei WHERE ei.id = user_exercise_attempts.exercise_id
+        )
+        WHERE exercise_name IS NULL
+      `);
+    },
+  },
+
+  {
+    version: 3,
+    description:
+      'Add indexes on user_exercise_attempts to speed up stats/failed-exercises queries',
+    up: async (db: SQLiteDatabase) => {
+      await db.executeSql(`
+        CREATE INDEX IF NOT EXISTS idx_attempts_user_exercise
+        ON user_exercise_attempts(user_id, exercise_id)
+      `);
+      await db.executeSql(`
+        CREATE INDEX IF NOT EXISTS idx_attempts_exercise_name
+        ON user_exercise_attempts(exercise_name)
+      `);
+    },
+  },
 ];
 
 /**
@@ -93,23 +106,23 @@ async function setUserSchemaVersion(
 export async function migrateUserSchema(db: SQLiteDatabase): Promise<void> {
   const currentVersion = await getUserSchemaVersion(db);
 
-  console.log(`📊 Current user schema version: ${currentVersion}`);
+  logger.log(`📊 Current user schema version: ${currentVersion}`);
 
   const pendingMigrations = USER_SCHEMA_MIGRATIONS.filter(
     m => m.version > currentVersion
   );
 
   if (pendingMigrations.length === 0) {
-    console.log('✅ User schema is up to date');
+    logger.log('✅ User schema is up to date');
     return;
   }
 
-  console.log(
+  logger.log(
     `🔄 Applying ${pendingMigrations.length} user schema migrations...`
   );
 
   for (const migration of pendingMigrations) {
-    console.log(
+    logger.log(
       `  ⬆️  Applying migration ${migration.version}: ${migration.description}`
     );
 
@@ -119,7 +132,7 @@ export async function migrateUserSchema(db: SQLiteDatabase): Promise<void> {
         await setUserSchemaVersion(tx as any, migration.version);
       });
 
-      console.log(`  ✅ Migration ${migration.version} applied successfully`);
+      logger.log(`  ✅ Migration ${migration.version} applied successfully`);
     } catch (error) {
       console.error(`  ❌ Migration ${migration.version} failed:`, error);
       throw new Error(
@@ -128,7 +141,7 @@ export async function migrateUserSchema(db: SQLiteDatabase): Promise<void> {
     }
   }
 
-  console.log('✅ All user schema migrations applied successfully');
+  logger.log('✅ All user schema migrations applied successfully');
 }
 
 /**
@@ -142,7 +155,7 @@ export async function rollbackUserSchema(
   const currentVersion = await getUserSchemaVersion(db);
 
   if (targetVersion >= currentVersion) {
-    console.log('No rollback needed');
+    logger.log('No rollback needed');
     return;
   }
 
@@ -179,7 +192,7 @@ export async function needsUserSchemaInitialization(
  * This creates all user tables from scratch
  */
 export async function initializeUserSchema(db: SQLiteDatabase): Promise<void> {
-  console.log('🔧 Initializing user database schema...');
+  logger.log('🔧 Initializing user database schema...');
 
   await db.transaction(async tx => {
     // Create schema version table
@@ -256,5 +269,5 @@ export async function initializeUserSchema(db: SQLiteDatabase): Promise<void> {
     );
   });
 
-  console.log('✅ User database schema initialized');
+  logger.log('✅ User database schema initialized');
 }

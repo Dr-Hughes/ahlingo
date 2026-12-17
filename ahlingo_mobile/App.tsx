@@ -13,7 +13,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { store } from './src/store';
 import AppNavigator from './src/navigation/AppNavigator';
-import { initializeDatabase, logDatabaseTables, getUserContext } from './src/services/RefactoredDatabaseService';
+import { initializeDatabase } from './src/utils/databaseUtils';
+import { logDatabaseTables } from './src/services/DatabaseService';
+import { getUserContext } from './src/services/UserService';
 import { setSettings } from './src/store/slices/settingsSlice';
 import { ThemeProvider } from './src/contexts/ThemeContext';
 

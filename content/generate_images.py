@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from tqdm import tqdm
 from database.database_manager import LanguageDB
-from generation.core.llm_client import LLMClient
+from generation.core.llm_client import LLMClient, load_llm_settings
 from generation.core.image_generator import ImageGenerator, check_comfy_running, slugify
 from generation.core.descriptors_generator import (
     generate_image_prompts,
@@ -46,7 +46,7 @@ class ImageContentGenerator:
         output_dir: Optional[str] = None,
         generation_model: Optional[str] = None,
         debug: bool = False,
-        no_think: bool = False,
+        no_think: bool = True,
         dry_run: bool = False,
     ):
         self.config = self._load_config(config_path)
@@ -81,8 +81,7 @@ class ImageContentGenerator:
         self.img_t5 = img_config.get("t5_model", "t5xxl_fp16.safetensors")
         self.img_timeout = img_config.get("timeout", 600)
 
-        if generation_model:
-            self.config["llm_servers"]["generation"]["model"] = generation_model
+        self.generation_model = generation_model
 
         self.model = None
         self.image_gen: Optional[ImageGenerator] = None
@@ -104,14 +103,13 @@ class ImageContentGenerator:
     def setup(self):
         """Set up LLM model and ComfyUI client."""
         print("Setting up LLM model...", flush=True)
-        gen_config = self.config["llm_servers"]["generation"]
-        self.model = LLMClient(
-            base_url=gen_config["url"],
-            api_key=gen_config["api_key"],
-            model=gen_config["model"],
-            debug=self.debug,
-            no_think=self.no_think,
+        settings = load_llm_settings(
+            self.config, "generation", overrides={"model": self.generation_model}
         )
+        self.model = LLMClient(
+            settings=settings, debug=self.debug, no_think=self.no_think
+        )
+        self.model.verify_model()
         print(f"  Model ready: {self.model.model}", flush=True)
 
         if not self.dry_run:
@@ -484,7 +482,7 @@ def main():
     parser.add_argument(
         "--no-think",
         action="store_true",
-        help="Prepend /no_think to prompts",
+        help="Disable model thinking (sends chat_template_kwargs enable_thinking=false)",
     )
     parser.add_argument(
         "--dry-run",

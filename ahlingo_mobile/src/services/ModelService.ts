@@ -1,3 +1,5 @@
+import { logger } from '../utils/logger';
+
 interface OpenAIModel {
   id: string;
   object: string;
@@ -114,7 +116,7 @@ export class ModelService {
         }
       }
 
-      console.log(
+      logger.log(
         '🔍 Fetching models from OpenAI-compatible endpoint:',
         apiUrl
       );
@@ -148,7 +150,7 @@ export class ModelService {
 
       const data: OpenAIModelsResponse = await response.json();
 
-      console.log('📋 Raw models data:', data);
+      logger.log('📋 Raw models data:', data);
 
       if (!data.data || !Array.isArray(data.data)) {
         throw new Error(
@@ -172,7 +174,7 @@ export class ModelService {
       });
       const uniqueModels = Array.from(uniqueModelsMap.values());
 
-      console.log('✅ Processed models:', uniqueModels);
+      logger.log('✅ Processed models:', uniqueModels);
 
       return uniqueModels;
     } catch (error) {
@@ -208,7 +210,7 @@ export class ModelService {
     apiKey?: string
   ): Promise<{ success: boolean; error?: string }> {
     try {
-      const models = await this.fetchAvailableModels(serverUrl, apiKey);
+      await this.fetchAvailableModels(serverUrl, apiKey);
       return { success: true };
     } catch (error) {
       const errorMessage =

@@ -1,0 +1,29 @@
+[project]
+name = "ahlingo-content"
+version = "0.1.0"
+description = "AHLingo language learning content generation pipeline"
+requires-python = ">=3.10"
+dependencies = [
+    "language-tool-python>=3.4.0",
+    "openai>=1.0",
+    "pydantic>=2.0",
+    "tqdm>=4.60",
+]
+
+[project.optional-dependencies]
+# Pronunciation-audio packs (content/generate_audio.py). Not needed for tests.
+# Also needs ffmpeg with libopus on PATH.
+audio = [
+    "numpy>=1.26",
+    "onnxruntime>=1.18",
+    "num2words>=0.5.13",
+    "ukrainian-word-stress>=1.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0",
+]
+
+[tool.uv]
+package = false

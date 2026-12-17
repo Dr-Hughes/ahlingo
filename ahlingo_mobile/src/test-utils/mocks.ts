@@ -1,6 +1,5 @@
 import {
   createMockDatabaseResult,
-  createMockUser,
   createExercise,
   createPairExercise,
 } from './factories';
@@ -81,7 +80,7 @@ export const mockSQLite = {
   openDatabase: jest.fn().mockReturnValue({
     executeSql: jest
       .fn()
-      .mockImplementation((query: string, params?: any[]) => {
+      .mockImplementation((query: string, _params?: any[]) => {
         // Mock different responses based on query
         if (query.includes('SELECT name FROM users')) {
           return Promise.resolve(

@@ -1,0 +1,474 @@
+{
+ "languages": [
+  {
+   "id": 1,
+   "language": "French"
+  },
+  {
+   "id": 2,
+   "language": "Ukrainian"
+  }
+ ],
+ "difficulties": [
+  {
+   "id": 1,
+   "difficulty_level": "Beginner"
+  },
+  {
+   "id": 2,
+   "difficulty_level": "Intermediate"
+  },
+  {
+   "id": 3,
+   "difficulty_level": "Advanced"
+  }
+ ],
+ "topics": [
+  {
+   "id": 2,
+   "topic": "Basic questions and polite expressions",
+   "total": 40,
+   "attempted": 14,
+   "correct": 10,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 4,
+   "topic": "Colors, weather, and descriptions",
+   "total": 40,
+   "attempted": 28,
+   "correct": 20,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 15,
+   "topic": "Cultural customs",
+   "total": 40,
+   "attempted": 15,
+   "correct": 0,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 7,
+   "topic": "Directions and transportation",
+   "total": 40,
+   "attempted": 19,
+   "correct": 10,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 9,
+   "topic": "Family and relationships",
+   "total": 40,
+   "attempted": 3,
+   "correct": 20,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 5,
+   "topic": "Food, drinks, and restaurants",
+   "total": 40,
+   "attempted": 5,
+   "correct": 0,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 1,
+   "topic": "Greetings and introductions",
+   "total": 40,
+   "attempted": 7,
+   "correct": 5,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 8,
+   "topic": "Health and body",
+   "total": 40,
+   "attempted": 26,
+   "correct": 15,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 11,
+   "topic": "Hobbies and entertainment",
+   "total": 40,
+   "attempted": 17,
+   "correct": 5,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 13,
+   "topic": "Home and daily life",
+   "total": 40,
+   "attempted": 1,
+   "correct": 15,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 3,
+   "topic": "Numbers, time, and dates",
+   "total": 40,
+   "attempted": 21,
+   "correct": 15,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 6,
+   "topic": "Shopping and money",
+   "total": 40,
+   "attempted": 12,
+   "correct": 5,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 12,
+   "topic": "Technology and communication",
+   "total": 40,
+   "attempted": 24,
+   "correct": 10,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 14,
+   "topic": "Travel and accommodations",
+   "total": 40,
+   "attempted": 8,
+   "correct": 20,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 16,
+   "topic": "Video Games",
+   "total": 40,
+   "attempted": 22,
+   "correct": 5,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  },
+  {
+   "id": 10,
+   "topic": "Work and school",
+   "total": 40,
+   "attempted": 10,
+   "correct": 0,
+   "types": "pairs,conversation,translation,fill_in_blank"
+  }
+ ],
+ "exercises": {
+  "French:pairs": {
+   "info": {
+    "id": 11,
+    "exercise_name": "French_beginner_Greetings and introductions_pairs_20251114235121251075_f8a175a9",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 1,
+    "exercise_type": "pairs",
+    "lesson_id": "French_beginner_Greetings and introductions_pairs_20251114235121251075",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 1,
+     "exercise_id": 11,
+     "language_1": "English",
+     "language_2": "French",
+     "language_1_content": "hello",
+     "language_2_content": "bonjour"
+    },
+    {
+     "id": 2,
+     "exercise_id": 11,
+     "language_1": "English",
+     "language_2": "French",
+     "language_1_content": "good morning",
+     "language_2_content": "bonne matinée"
+    },
+    {
+     "id": 3,
+     "exercise_id": 11,
+     "language_1": "English",
+     "language_2": "French",
+     "language_1_content": "nice to meet you",
+     "language_2_content": "enchanté(e)"
+    },
+    {
+     "id": 4,
+     "exercise_id": 11,
+     "language_1": "English",
+     "language_2": "French",
+     "language_1_content": "how are you?",
+     "language_2_content": "comment allez-vous?"
+    },
+    {
+     "id": 5,
+     "exercise_id": 11,
+     "language_1": "English",
+     "language_2": "French",
+     "language_1_content": "my name is",
+     "language_2_content": "je m'appelle"
+    }
+   ]
+  },
+  "French:conversation": {
+   "info": {
+    "id": 1,
+    "exercise_name": "French_beginner_Greetings and introductions_conversation_20251114234924984887_67c0b427",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 1,
+    "exercise_type": "conversation",
+    "lesson_id": "French_beginner_Greetings and introductions_conversations_20251114234924984887",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 1,
+     "exercise_id": 1,
+     "conversation_order": 0,
+     "speaker": "Sophie",
+     "message": "Bonjour ! Je m'appelle Sophie. Et toi ?"
+    },
+    {
+     "id": 2,
+     "exercise_id": 1,
+     "conversation_order": 1,
+     "speaker": "Luc",
+     "message": "Bonjour Sophie, je m'appelle Luc. Enchanté !"
+    },
+    {
+     "id": 3,
+     "exercise_id": 1,
+     "conversation_order": 2,
+     "speaker": "Sophie",
+     "message": "Enchantée Luc ! Tu es français ?"
+    },
+    {
+     "id": 4,
+     "exercise_id": 1,
+     "conversation_order": 3,
+     "speaker": "Luc",
+     "message": "Oui, je suis français. Et toi ?"
+    },
+    {
+     "id": 5,
+     "exercise_id": 1,
+     "conversation_order": 4,
+     "speaker": "Sophie",
+     "message": "Je suis française aussi. Je viens de Paris."
+    }
+   ],
+   "summary": "Sophie and Luc meet for the first time and introduce themselves. They discover they are both French speakers from Paris.",
+   "distractors": [
+    "Sophie meets Jean at a café. They introduce themselves and exchange basic pleasantries. Sophie asks if Jean is French and he confirms.",
+    "Sophie meets Luc at a café. They introduce themselves and discover they are both French, with Sophie coming from Paris."
+   ]
+  },
+  "French:translation": {
+   "info": {
+    "id": 21,
+    "exercise_name": "French_beginner_Greetings and introductions_translation_20251114235149551463_3c8b8c7f",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 1,
+    "exercise_type": "translation",
+    "lesson_id": "French_beginner_Greetings and introductions_translations_20251114235149551463",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 1,
+     "exercise_id": 21,
+     "language_1": "English",
+     "language_2": "French",
+     "language_1_content": "Hello, my name is Marie.",
+     "language_2_content": "Bonjour, je m'appelle Marie."
+    }
+   ]
+  },
+  "French:fill_in_blank": {
+   "info": {
+    "id": 31,
+    "exercise_name": "French_beginner_Greetings and introductions_fill_in_blank_20251114235257914042_7b307761",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 1,
+    "exercise_type": "fill_in_blank",
+    "lesson_id": "French_beginner_Greetings and introductions_fill_in_blank_20251114235257914042",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 1,
+     "exercise_id": 31,
+     "sentence": "Bonjour, je m'appelle _ et je suis étudiant.",
+     "correct_answer": "Marie",
+     "incorrect_1": "Merci",
+     "incorrect_2": "Oui",
+     "blank_position": 4,
+     "translation": "Hello, my name is Marie and I am a student."
+    }
+   ]
+  },
+  "Ukrainian:pairs": {
+   "info": {
+    "id": 1852,
+    "exercise_name": "Ukrainian_beginner_Greetings and introductions_pairs_20251115040919740271_9f980a33",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 2,
+    "exercise_type": "pairs",
+    "lesson_id": "Ukrainian_beginner_Greetings and introductions_pairs_20251115040919740271",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 2401,
+     "exercise_id": 1852,
+     "language_1": "English",
+     "language_2": "Ukrainian",
+     "language_1_content": "hello",
+     "language_2_content": "привіт"
+    },
+    {
+     "id": 2402,
+     "exercise_id": 1852,
+     "language_1": "English",
+     "language_2": "Ukrainian",
+     "language_1_content": "good morning",
+     "language_2_content": "доброго ранку"
+    },
+    {
+     "id": 2403,
+     "exercise_id": 1852,
+     "language_1": "English",
+     "language_2": "Ukrainian",
+     "language_1_content": "friend",
+     "language_2_content": "друг"
+    },
+    {
+     "id": 2404,
+     "exercise_id": 1852,
+     "language_1": "English",
+     "language_2": "Ukrainian",
+     "language_1_content": "nice to meet you",
+     "language_2_content": "приємно познайомитися"
+    },
+    {
+     "id": 2405,
+     "exercise_id": 1852,
+     "language_1": "English",
+     "language_2": "Ukrainian",
+     "language_1_content": "please",
+     "language_2_content": "будь ласка"
+    }
+   ]
+  },
+  "Ukrainian:conversation": {
+   "info": {
+    "id": 1842,
+    "exercise_name": "Ukrainian_beginner_Greetings and introductions_conversation_20251115040716103969_678ce1ae",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 2,
+    "exercise_type": "conversation",
+    "lesson_id": "Ukrainian_beginner_Greetings and introductions_conversations_20251115040716103969",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 2394,
+     "exercise_id": 1842,
+     "conversation_order": 0,
+     "speaker": "Марія",
+     "message": "Добрий день! Я Марія. Ви, будь ласка, як вас звати?"
+    },
+    {
+     "id": 2395,
+     "exercise_id": 1842,
+     "conversation_order": 1,
+     "speaker": "Андрій",
+     "message": "Добрий день, Марія! Я Андрій. Приємно познайомитися."
+    },
+    {
+     "id": 2396,
+     "exercise_id": 1842,
+     "conversation_order": 2,
+     "speaker": "Марія",
+     "message": "Також приємно, Андрій. Ви з України?"
+    },
+    {
+     "id": 2397,
+     "exercise_id": 1842,
+     "conversation_order": 3,
+     "speaker": "Андрій",
+     "message": "Так, я з Києва. А ви?"
+    },
+    {
+     "id": 2398,
+     "exercise_id": 1842,
+     "conversation_order": 4,
+     "speaker": "Марія",
+     "message": "Я з Львова. Це гарний місто!"
+    }
+   ],
+   "summary": "Maria meets Andrei for the first time and they introduce themselves, sharing their names and cities of origin.",
+   "distractors": [
+    "Olena and Ivan meet for the first time. They introduce themselves, share their cities of origin, and ask about each other's experience living in Ukraine.",
+    "Olena and Ivan meet for the first time, exchange greetings, introduce themselves, and learn about each other's cities of origin."
+   ]
+  },
+  "Ukrainian:translation": {
+   "info": {
+    "id": 1862,
+    "exercise_name": "Ukrainian_beginner_Greetings and introductions_translation_20251115040951194136_565bbfdc",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 2,
+    "exercise_type": "translation",
+    "lesson_id": "Ukrainian_beginner_Greetings and introductions_translations_20251115040951194136",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 478,
+     "exercise_id": 1862,
+     "language_1": "English",
+     "language_2": "Ukrainian",
+     "language_1_content": "Hello, my name is Oleksandr.",
+     "language_2_content": "Привіт, мене звати Олександр."
+    }
+   ]
+  },
+  "Ukrainian:fill_in_blank": {
+   "info": {
+    "id": 1872,
+    "exercise_name": "Ukrainian_beginner_Greetings and introductions_fill_in_blank_20251115041051098345_b7c29fca",
+    "topic_id": 1,
+    "difficulty_id": 1,
+    "language_id": 2,
+    "exercise_type": "fill_in_blank",
+    "lesson_id": "Ukrainian_beginner_Greetings and introductions_fill_in_blank_20251115041051098345",
+    "has_been_validated": 0,
+    "topic_name": "Greetings and introductions"
+   },
+   "rows": [
+    {
+     "id": 405,
+     "exercise_id": 1872,
+     "sentence": "Привіт! Я _ студент",
+     "correct_answer": "новий",
+     "incorrect_1": "старий",
+     "incorrect_2": "великий",
+     "blank_position": 2,
+     "translation": "Hello! I am a new student"
+    }
+   ]
+  }
+ }
+}

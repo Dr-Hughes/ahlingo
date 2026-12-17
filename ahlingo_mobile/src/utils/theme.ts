@@ -28,11 +28,13 @@ const NORD_PALETTES = {
 // Theme type definition
 export type ThemeVariant = 'frost' | 'aurora' | 'polar';
 
-// Current theme (can be changed dynamically)
-let currentTheme: ThemeVariant = 'frost';
+// Default theme variant, used for static/backwards-compatible exports below.
+const DEFAULT_THEME_VARIANT: ThemeVariant = 'frost';
 
-// Theme creation function
-const createTheme = (variant: ThemeVariant) => {
+// Pure theme creation function - takes a variant, returns a theme object.
+// No module-level mutable state: callers own whatever "current theme" means
+// to them (see ThemeContext, which holds it in React state).
+export const createTheme = (variant: ThemeVariant) => {
   const palette = NORD_PALETTES[variant];
 
   return {
@@ -184,53 +186,20 @@ const createTheme = (variant: ThemeVariant) => {
   };
 };
 
-// Create initial theme
-let NORD_THEME = createTheme(currentTheme);
-
-// Theme management functions
-export const setTheme = (variant: ThemeVariant) => {
-  currentTheme = variant;
-  NORD_THEME = createTheme(variant);
-};
-
-export const getCurrentTheme = (): ThemeVariant => currentTheme;
-
 export const getAvailableThemes = () => [
   { key: 'frost', name: 'Frost', description: 'Cool blue tones' },
   { key: 'aurora', name: 'Aurora', description: 'Warm vibrant colors' },
   { key: 'polar', name: 'Polar Night', description: 'Dark elegant shades' },
 ];
 
-// Convenience exports that always return current theme properties
-export const getTheme = () => NORD_THEME;
-
-// Simple getter functions - most reliable approach for React Native
-export const getColors = () => NORD_THEME.colors;
-export const getTypography = () => NORD_THEME.typography;
-export const getSpacingValues = () => NORD_THEME.spacing;
-export const getBorderRadius = () => NORD_THEME.borderRadius;
-export const getShadows = () => NORD_THEME.shadows;
-
-// Direct exports for backwards compatibility (these will be static references)
-export const colors = NORD_THEME.colors;
-export const typography = NORD_THEME.typography;
-export const spacing = NORD_THEME.spacing;
-export const borderRadius = NORD_THEME.borderRadius;
-export const shadows = NORD_THEME.shadows;
-
-// Helper functions
-export const getPrimaryColor = (
-  variant: 'lightest' | 'light' | 'medium' | 'dark'
-) => {
-  return NORD_THEME.primary[variant];
-};
-
-export const getSpacing = (size: keyof typeof NORD_THEME.spacing) => {
-  return NORD_THEME.spacing[size];
-};
-
-export const getFontSize = (
-  size: keyof typeof NORD_THEME.typography.fontSizes
-) => {
-  return NORD_THEME.typography.fontSizes[size];
-};
+// Direct exports for backwards compatibility: static snapshots of the
+// default theme's properties. These were already static references before
+// this refactor (captured once at module-load time), so this preserves
+// existing behaviour for anything importing them directly - it just derives
+// them from the pure `createTheme` function instead of a mutable singleton.
+const DEFAULT_THEME = createTheme(DEFAULT_THEME_VARIANT);
+export const colors = DEFAULT_THEME.colors;
+export const typography = DEFAULT_THEME.typography;
+export const spacing = DEFAULT_THEME.spacing;
+export const borderRadius = DEFAULT_THEME.borderRadius;
+export const shadows = DEFAULT_THEME.shadows;

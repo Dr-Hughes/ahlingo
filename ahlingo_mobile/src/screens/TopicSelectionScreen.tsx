@@ -4,6 +4,7 @@ import {
   FlatList,
   StyleSheet,
   Text,
+  TextInput,
   ActivityIndicator,
   Alert,
   RefreshControl,
@@ -11,18 +12,11 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
-import { RootStackParamList, Topic, TopicWithProgress } from '../types';
+import { RootStackParamList, TopicWithProgress } from '../types';
 import { RootState } from '../store';
 import TopicCard from '../components/TopicCard';
-import {
-  getTopicsForPairs,
-  getTopicsForConversation,
-  getTopicsForTranslation,
-  getTopicsForFillInBlank,
-  getTopicsWithProgressForExerciseType,
-  getUserContext,
-  getTopicProgress,
-} from '../services/RefactoredDatabaseService';
+import { getTopicsWithProgressForExerciseType } from '../services/MixedExerciseService';
+import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 
 type TopicSelectionScreenNavigationProp = NativeStackNavigationProp<
@@ -48,6 +42,7 @@ const TopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [userLanguage, setUserLanguage] = useState<string>('French');
   const [userDifficulty, setUserDifficulty] = useState<string>('Beginner');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const exerciseType = route.params?.exerciseType || 'pairs';
 
@@ -141,30 +136,45 @@ const TopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
     setRefreshing(false);
   };
 
-  const renderTopicCard = ({
-    item,
-    index,
-  }: {
-    item: TopicWithProgress;
-    index: number;
-  }) => (
+  const renderTopicCard = ({ item }: { item: TopicWithProgress }) => (
     <View style={styles.cardWrapper}>
       <TopicCard topic={item} onPress={handleTopicPress} />
     </View>
   );
 
-  const renderEmptyState = () => (
-    <View style={styles.emptyContainer}>
-      <Text style={styles.emptyTitle}>No Topics Available</Text>
-      <Text style={styles.emptyText}>
-        No {exerciseType} exercises found for {userLanguage} at {userDifficulty}{' '}
-        level.
-      </Text>
-      <Text style={styles.emptyHint}>
-        Try changing your language or difficulty in Settings.
-      </Text>
-    </View>
-  );
+  const trimmedQuery = searchQuery.trim();
+
+  const filteredTopics = trimmedQuery
+    ? topics.filter(topic =>
+        topic.topic.toLowerCase().includes(trimmedQuery.toLowerCase())
+      )
+    : topics;
+
+  const renderEmptyState = () => {
+    if (trimmedQuery) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyTitle}>No Matching Topics</Text>
+          <Text style={styles.emptyText}>
+            No topics match &apos;{trimmedQuery}&apos;
+          </Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.emptyContainer}>
+        <Text style={styles.emptyTitle}>No Topics Available</Text>
+        <Text style={styles.emptyText}>
+          No {exerciseType} exercises found for {userLanguage} at{' '}
+          {userDifficulty} level.
+        </Text>
+        <Text style={styles.emptyHint}>
+          Try changing your language or difficulty in Settings.
+        </Text>
+      </View>
+    );
+  };
 
   const styles = createStyles(theme);
 
@@ -188,8 +198,23 @@ const TopicSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
         </Text>
       </View>
 
+      <View style={styles.searchContainer}>
+        <TextInput
+          style={styles.searchInput}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search topics..."
+          placeholderTextColor={theme.colors.textLight}
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+          testID="topic-search-input"
+          accessibilityLabel="Search topics"
+        />
+      </View>
+
       <FlatList
-        data={topics}
+        data={filteredTopics}
         renderItem={renderTopicCard}
         keyExtractor={item => item.id.toString()}
         contentContainerStyle={styles.listContainer}
@@ -246,6 +271,23 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       color: currentTheme.colors.textSecondary,
       textAlign: 'center',
       marginTop: currentTheme.spacing.xs,
+    },
+    searchContainer: {
+      backgroundColor: currentTheme.colors.surface,
+      paddingHorizontal: currentTheme.spacing.lg,
+      paddingVertical: currentTheme.spacing.base,
+      borderBottomWidth: 1,
+      borderBottomColor: currentTheme.colors.border,
+    },
+    searchInput: {
+      backgroundColor: currentTheme.colors.background,
+      borderWidth: 1,
+      borderColor: currentTheme.colors.border,
+      borderRadius: currentTheme.borderRadius.base,
+      paddingHorizontal: currentTheme.spacing.lg,
+      paddingVertical: currentTheme.spacing.base,
+      fontSize: currentTheme.typography.fontSizes.lg,
+      color: currentTheme.colors.text,
     },
     listContainer: {
       paddingVertical: currentTheme.spacing.base,

@@ -13,6 +13,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
 import HeaderIconButton from '../components/HeaderIconButton';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 
 type MainMenuScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -42,61 +43,61 @@ const MainMenuScreen: React.FC<Props> = ({ navigation }) => {
     {
       title: 'Exercise Shuffle',
       screen: 'ExerciseShuffleStart' as keyof RootStackParamList,
-      icon: '🎲',
+      icon: 'shuffle',
       exerciseType: null,
     },
     {
       title: 'Match Words',
       screen: 'TopicSelection' as keyof RootStackParamList,
-      icon: '🎯',
+      icon: 'track-changes',
       exerciseType: 'pairs',
     },
     {
       title: 'Conversations',
       screen: 'TopicSelection' as keyof RootStackParamList,
-      icon: '💬',
+      icon: 'chat',
       exerciseType: 'conversation',
     },
     {
       title: 'Translate',
       screen: 'TopicSelection' as keyof RootStackParamList,
-      icon: '📝',
+      icon: 'translate',
       exerciseType: 'translation',
     },
     {
       title: 'Fill in the Blank',
       screen: 'TopicSelection' as keyof RootStackParamList,
-      icon: '✏️',
+      icon: 'edit',
       exerciseType: 'fill_in_blank',
     },
     {
       title: 'Study Topic',
       screen: 'StudyTopic' as keyof RootStackParamList,
-      icon: '📚',
+      icon: 'school',
       exerciseType: null,
     },
     {
       title: 'Chat Practice',
       screen: 'Chatbot' as keyof RootStackParamList,
-      icon: '🤖',
+      icon: 'smart-toy',
       exerciseType: null,
     },
     {
       title: 'Your Stats',
       screen: 'Stats' as keyof RootStackParamList,
-      icon: '📊',
+      icon: 'bar-chart',
       exerciseType: null,
     },
     {
       title: 'Retry Mistakes',
       screen: 'RetryMistakes' as keyof RootStackParamList,
-      icon: '🔄',
+      icon: 'refresh',
       exerciseType: null,
     },
     {
       title: 'About',
       screen: 'About' as keyof RootStackParamList,
-      icon: 'ℹ️',
+      icon: 'info',
       exerciseType: null,
     },
   ].map((item, index) => ({
@@ -119,10 +120,14 @@ const MainMenuScreen: React.FC<Props> = ({ navigation }) => {
     } else if (item.title === 'Chat Practice') {
       // Quick validation before navigating to Chat Practice
       try {
-        const { getUserSettings } = await import(
-          '../services/RefactoredDatabaseService'
+        const { getUserSettings, getMostRecentUser } = await import(
+          '../services/UserService'
         );
-        const userSettings = await getUserSettings('default_user'); // Use default for quick check
+        // Resolve the actual current user rather than assuming the default
+        // username, so this quick check reflects whichever user is really
+        // signed in.
+        const username = await getMostRecentUser();
+        const userSettings = await getUserSettings(username);
 
         const hasServerUrl =
           userSettings.server_url && userSettings.server_url.trim() !== '';
@@ -174,7 +179,8 @@ const MainMenuScreen: React.FC<Props> = ({ navigation }) => {
           <View style={styles.settingsButton}>
             <HeaderIconButton
               onPress={() => navigation.navigate('Settings')}
-              icon="⚙️"
+              icon="settings"
+              accessibilityLabel="Open settings"
               testID="settings-button"
             />
           </View>
@@ -193,12 +199,19 @@ const MainMenuScreen: React.FC<Props> = ({ navigation }) => {
                 style={[styles.exerciseCard, { backgroundColor: item.color }]}
                 onPress={() => handleExercisePress(item)}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.title} exercises`}
                 testID={`exercise-${item.title
                   .toLowerCase()
                   .replace(/\s+/g, '-')}`}
               >
                 <View style={styles.cardContent}>
-                  <Text style={styles.cardIcon}>{item.icon}</Text>
+                  <Icon
+                    name={item.icon}
+                    size={72}
+                    color={theme.colors.background}
+                    style={styles.cardIcon}
+                  />
                   <Text style={styles.cardTitle}>{item.title}</Text>
                 </View>
               </TouchableOpacity>

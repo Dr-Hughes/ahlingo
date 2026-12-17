@@ -9,19 +9,23 @@ import {
   BackHandler,
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RouteProp, useFocusEffect } from '@react-navigation/native';
+import {
+  RouteProp,
+  useFocusEffect,
+  usePreventRemove,
+} from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 import {
   RootStackParamList,
   ExerciseShuffleContext,
   ShuffleExercise,
+  ShuffleResult,
 } from '../types';
 import { RootState } from '../store';
 import { useTheme } from '../contexts/ThemeContext';
-import {
-  getRandomMixedExercises,
-  getUserContext,
-} from '../services/RefactoredDatabaseService';
+import { getRandomMixedExercises } from '../services/MixedExerciseService';
+import { getUserContext } from '../services/UserService';
+import ShuffleProgressBar from '../components/ShuffleProgressBar';
 
 type ExerciseShuffleStartScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -79,6 +83,11 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
       return () => subscription.remove();
     }, [handleBackPress])
   );
+
+  // Prevent removal (e.g. swipe-back or header back button) and show the
+  // same warning as the hardware-back handler above, so both paths always
+  // agree on wording/behavior.
+  usePreventRemove(true, handleBackPress);
 
   const loadShuffleExercises = async () => {
     try {
@@ -147,21 +156,21 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
       isShuffleMode: true,
       currentChallenge: 1,
       totalChallenges: exercises.length,
-      onComplete: (success: boolean) => {
+      onComplete: (result: ShuffleResult) => {
         // Navigate to transition screen with result tracking
         if (exercises.length > 1) {
           navigation.navigate('ExerciseShuffleTransition', {
             currentChallenge: 1,
             totalChallenges: exercises.length,
-            success,
+            result,
             nextExercise: exercises[1],
-            results: [success],
+            results: [result],
             exercises,
           });
         } else {
           // Only one exercise, go to summary
           navigation.navigate('ExerciseShuffleSummary', {
-            results: [success],
+            results: [result],
             exercises,
           });
         }
@@ -226,6 +235,7 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
             style={styles.backButton}
             onPress={() => navigation.navigate('MainMenu')}
             activeOpacity={0.8}
+            accessibilityRole="button"
           >
             <Text style={styles.backButtonText}>Back to Main Menu</Text>
           </TouchableOpacity>
@@ -242,9 +252,7 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
         <Text style={styles.subtitle}>Ready to get started?</Text>
 
         <View style={styles.challengeIndicator}>
-          <Text style={styles.challengeText}>
-            Challenge 1/{exercises.length}
-          </Text>
+          <ShuffleProgressBar current={1} total={exercises.length} />
         </View>
 
         <View style={styles.exercisePreview}>
@@ -260,6 +268,7 @@ const ExerciseShuffleStartScreen: React.FC<Props> = ({ navigation, route }) => {
           style={styles.startButton}
           onPress={startShuffle}
           activeOpacity={0.8}
+          accessibilityRole="button"
         >
           <Text style={styles.startButtonText}>Start Challenge</Text>
         </TouchableOpacity>
@@ -301,10 +310,8 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       marginBottom: currentTheme.spacing.xl,
     },
     challengeIndicator: {
-      backgroundColor: currentTheme.colors.primary,
-      paddingVertical: currentTheme.spacing.base,
+      width: '100%',
       paddingHorizontal: currentTheme.spacing.lg,
-      borderRadius: currentTheme.borderRadius.lg,
       marginBottom: currentTheme.spacing.xl,
     },
     challengeText: {

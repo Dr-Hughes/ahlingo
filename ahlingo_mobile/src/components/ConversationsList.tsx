@@ -9,6 +9,7 @@ import {
   Alert,
   TextInput,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { ChatDetail, updateChatName } from '../services/ChatService';
 import { useTheme } from '../contexts/ThemeContext';
 
@@ -118,6 +119,10 @@ const ConversationsList: React.FC<ConversationsListProps> = ({
     const displayDate = item.last_updated || item.created_at;
     const isEditing = editingChatId === item.id;
 
+    const conversationLabel = `${
+      item.chat_name || `${item.language} - ${item.difficulty}`
+    }, ${formatDate(displayDate)}`;
+
     return (
       <TouchableOpacity
         style={[
@@ -138,6 +143,8 @@ const ConversationsList: React.FC<ConversationsListProps> = ({
           }
         }}
         onLongPress={() => !isEditing && handleLongPress(item)}
+        accessibilityRole="button"
+        accessibilityLabel={conversationLabel}
       >
         <View style={styles.conversationHeader}>
           {isEditing ? (
@@ -159,15 +166,14 @@ const ConversationsList: React.FC<ConversationsListProps> = ({
               <TouchableOpacity
                 onPress={cancelRename}
                 style={styles.cancelButton}
+                accessibilityLabel="Cancel rename"
+                accessibilityRole="button"
               >
-                <Text
-                  style={[
-                    styles.cancelButtonText,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  ✕
-                </Text>
+                <Icon
+                  name="close"
+                  size={20}
+                  color={theme.colors.textSecondary}
+                />
               </TouchableOpacity>
             </View>
           ) : (
@@ -246,6 +252,7 @@ const ConversationsList: React.FC<ConversationsListProps> = ({
                 onNewConversation();
                 onClose();
               }}
+              accessibilityRole="button"
             >
               <Text
                 style={[
@@ -256,7 +263,11 @@ const ConversationsList: React.FC<ConversationsListProps> = ({
                 New
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.closeButton} onPress={onClose}>
+            <TouchableOpacity
+              style={styles.closeButton}
+              onPress={onClose}
+              accessibilityRole="button"
+            >
               <Text
                 style={[
                   styles.closeButtonText,

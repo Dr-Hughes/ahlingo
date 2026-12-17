@@ -118,7 +118,7 @@ All components share a single version source: `ahlingo_mobile/package.json`
 - **LLM Integration**: OpenAI API + Outlines (structured generation)
 - **Data Validation**: Pydantic
 - **Database**: SQLite
-- **Audio Generation**: TTS (XTTS-v2), Ukrainian-TTS
+- **Audio Generation**: per-unit audio packs (Kokoro for French, Piper for Ukrainian), see `content/generate_audio.py`
 - **Configuration**: JSON-based
 
 [Explore Content Generation →](generation/architecture.md)

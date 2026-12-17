@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   SafeAreaView,
-  TextInput,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -31,7 +30,6 @@ import {
   getRecentChatForUser,
   getChatById,
   updateChatModel,
-  updateChatName,
 } from '../services/ChatService';
 import {
   OpenAIService,
@@ -39,7 +37,8 @@ import {
   StreamingCallbacks,
 } from '../services/OpenAIService';
 import { ModelService, ModelInfo } from '../services/ModelService';
-import { getUserSettings } from '../services/RefactoredDatabaseService';
+import { getUserSettings } from '../services/UserService';
+import { logger } from '../utils/logger';
 import { useTheme } from '../contexts/ThemeContext';
 import LocalLlamaService from '../services/LocalLlamaService';
 
@@ -52,9 +51,18 @@ interface Props {
   navigation: ChatbotScreenNavigationProp;
 }
 
+type ChatSetupIssueType = 'no_server' | 'no_models' | 'no_working_models';
+
+interface ChatSetupIssue {
+  type: ChatSetupIssueType;
+  icon: string;
+  title: string;
+  message: string;
+}
+
 const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   const settings = useSelector((state: RootState) => state.settings.settings);
-  const { language, difficulty, userId } = useUserData();
+  const { language, difficulty, userId, username } = useUserData();
   const { theme } = useTheme();
 
   const [messages, setMessages] = useState<ChatMessageType[]>([]);
@@ -71,6 +79,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   const [streamController, setStreamController] =
     useState<AbortController | null>(null);
   const [initialChatCreated, setInitialChatCreated] = useState(false);
+  const [setupIssue, setSetupIssue] = useState<ChatSetupIssue | null>(null);
   const messagesScrollViewRef = useRef<ScrollView>(null);
   const scrollToBottom = useCallback(() => {
     messagesScrollViewRef.current?.scrollToEnd({ animated: true });
@@ -92,7 +101,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
   const createNewChat = useCallback(
     async (suppressAlerts = false): Promise<ChatDetail | null> => {
-      console.log('🆕 Creating new chat...');
+      logger.log('🆕 Creating new chat...');
       try {
         if (!userId) {
           if (!suppressAlerts) {
@@ -113,7 +122,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
         const model = selectedModel;
 
-        console.log('📝 Creating chat with:', {
+        logger.log('📝 Creating chat with:', {
           userId,
           language,
           difficulty,
@@ -121,17 +130,17 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         });
 
         const chatId = await createChat(userId, language, difficulty, model);
-        console.log('🆔 Created chat with ID:', chatId);
+        logger.log('🆔 Created chat with ID:', chatId);
 
         if (chatId) {
           const newChat = await getChatById(chatId);
-          console.log('💬 Retrieved new chat:', newChat);
+          logger.log('💬 Retrieved new chat:', newChat);
 
           if (newChat) {
             setCurrentChat(newChat);
             setMessages([]);
             await loadUserChats();
-            console.log('✅ New chat set successfully');
+            logger.log('✅ New chat set successfully');
             return newChat;
           }
         }
@@ -162,7 +171,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   }, []);
 
   const initializeChat = useCallback(async () => {
-    console.log('🔄 Initializing chat...');
+    logger.log('🔄 Initializing chat...');
     setIsInitializing(true);
     try {
       const userId = await loadUserChats();
@@ -183,12 +192,11 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
   const loadAvailableModels = useCallback(async () => {
     try {
-      const userSettings = await getUserSettings(
-        settings.username || 'default_user'
-      );
+      setSetupIssue(null);
+      const userSettings = await getUserSettings(username);
       const includeLocal = userSettings.enable_local_models === 'true' || false;
 
-      console.log('🔍 Loading available models...', {
+      logger.log('🔍 Loading available models...', {
         serverUrl: userSettings.server_url,
         includeLocal,
       });
@@ -210,19 +218,15 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       const hasLocalModels = includeLocal && localModels.length > 0;
       const hasRemoteModels = hasServerUrl && remoteModels.length > 0;
 
-      // Show warning if no valid configuration or models
+      // Show an inline empty state if there's no valid configuration or models
       if (!hasServerUrl && !includeLocal) {
-        Alert.alert(
-          'No AI Server Configured',
-          'To use Chat Practice, you need to configure an AI server in Settings or enable local models.\n\nGo to Settings → AI Server to set up your server configuration.',
-          [
-            {
-              text: 'Go to Settings',
-              onPress: () => navigation.navigate('Settings'),
-            },
-            { text: 'Cancel', onPress: () => navigation.goBack() },
-          ]
-        );
+        setSetupIssue({
+          type: 'no_server',
+          icon: '🔌',
+          title: 'No AI Server Configured',
+          message:
+            'To use Chat Practice, you need to configure an AI server in Settings or enable local models.\n\nGo to Settings → AI Server to set up your server configuration.',
+        });
         return;
       }
 
@@ -231,34 +235,29 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           ? `No AI models available. Please check your server configuration in Settings or try enabling local models.\n\nServer: ${userSettings.server_url}`
           : 'No AI models available. Please configure a server in Settings or enable local models.';
 
-        Alert.alert('No AI Models Available', message, [
-          {
-            text: 'Go to Settings',
-            onPress: () => navigation.navigate('Settings'),
-          },
-          { text: 'Cancel', onPress: () => navigation.goBack() },
-        ]);
+        setSetupIssue({
+          type: 'no_models',
+          icon: '🤖',
+          title: 'No AI Models Available',
+          message,
+        });
         return;
       }
 
       if (!hasLocalModels && !hasRemoteModels) {
-        Alert.alert(
-          'No Working AI Models',
-          'Models were found but none are accessible:\n\n' +
+        setSetupIssue({
+          type: 'no_working_models',
+          icon: '⚠️',
+          title: 'No Working AI Models',
+          message:
+            'Models were found but none are accessible:\n\n' +
             (hasServerUrl
               ? '• Server models: Connection failed\n'
               : '• No server configured\n') +
             (includeLocal
               ? '• Local models: None downloaded'
               : '• Local models: Disabled'),
-          [
-            {
-              text: 'Go to Settings',
-              onPress: () => navigation.navigate('Settings'),
-            },
-            { text: 'Cancel', onPress: () => navigation.goBack() },
-          ]
-        );
+        });
         return;
       }
 
@@ -286,7 +285,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         setSelectedModel(prev => prev || modelId);
       }
 
-      console.log('✅ Loaded models:', models);
+      logger.log('✅ Loaded models:', models);
     } catch (error) {
       console.error('Failed to load models:', error);
       // Show alert for critical errors
@@ -302,7 +301,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         ]
       );
     }
-  }, [settings.username, navigation]); // Added navigation to dependencies
+  }, [username, navigation]); // Added navigation to dependencies
 
   useEffect(() => {
     const initialize = async () => {
@@ -344,27 +343,27 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   ]);
 
   const sendMessage = async (content: string) => {
-    console.log('📤 ChatbotScreen sendMessage called with:', content);
+    logger.log('📤 ChatbotScreen sendMessage called with:', content);
 
     let activeChat = currentChat;
     if (!activeChat) {
-      console.log('🔄 No current chat, creating new chat...');
+      logger.log('🔄 No current chat, creating new chat...');
       const newChat = await createNewChat();
       if (!newChat) {
-        console.log('❌ Failed to create new chat');
+        logger.log('❌ Failed to create new chat');
         return;
       }
       activeChat = newChat;
     }
 
-    console.log('📋 Current chat state:', `Chat ID: ${activeChat.id}`);
+    logger.log('📋 Current chat state:', `Chat ID: ${activeChat.id}`);
 
     const chatId = activeChat.id;
     const chatLanguage = activeChat.language;
     const chatDifficulty = activeChat.difficulty;
     const modelId = activeChat.model;
 
-    console.log('⏳ Setting loading state...');
+    logger.log('⏳ Setting loading state...');
     setIsLoading(true);
 
     try {
@@ -372,30 +371,28 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       const updatedMessages = await getChatMessages(chatId);
       setMessages(updatedMessages);
 
-      const userSettings = await getUserSettings(
-        settings.username || 'default_user'
-      );
+      const userSettings = await getUserSettings(username);
       const isLocalModel = ModelService.isLocalModel(modelId);
 
-      console.log('📋 Model routing info:', {
+      logger.log('📋 Model routing info:', {
         modelId,
         isLocalModel,
-        username: settings.username || 'default_user',
+        username,
       });
 
       setIsLoading(false);
       setIsStreaming(true);
       setStreamingContent('');
 
-      console.log('🌊 Starting streaming response...');
+      logger.log('🌊 Starting streaming response...');
 
       const commonCallbacks = {
         onContent: (chunk: string) => {
-          console.log('📝 Streaming chunk:', chunk);
+          logger.log('📝 Streaming chunk:', chunk);
           setStreamingContent(prev => prev + chunk);
         },
         onComplete: async (fullContent: string) => {
-          console.log(
+          logger.log(
             '✅ Streaming completed. Full content length:',
             fullContent.length
           );
@@ -424,7 +421,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
       };
 
       if (isLocalModel) {
-        console.log('🏠 Using local model:', modelId);
+        logger.log('🏠 Using local model:', modelId);
 
         try {
           const localModelId = ModelService.extractLocalModelId(modelId);
@@ -433,7 +430,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
             !LocalLlamaService.isReady() ||
             LocalLlamaService.getCurrentModel() !== localModelId
           ) {
-            console.log('🔧 Initializing local model...');
+            logger.log('🔧 Initializing local model...');
             setIsLoading(true);
             setIsStreaming(false);
             await LocalLlamaService.initializeModel(localModelId);
@@ -462,7 +459,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           );
         }
       } else {
-        console.log('🌐 Using remote model:', modelId);
+        logger.log('🌐 Using remote model:', modelId);
 
         const apiSettings: APISettings = {
           apiKey: userSettings.api_key || '',
@@ -510,7 +507,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const stopGeneration = () => {
-    console.log('🛑 Stopping generation...');
+    logger.log('🛑 Stopping generation...');
 
     // Stop remote model generation
     if (streamController) {
@@ -526,12 +523,12 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleModelChange = async (newModel: string) => {
     try {
-      console.log('🔄 Changing model to:', newModel);
+      logger.log('🔄 Changing model to:', newModel);
 
       // Check if it's a local model and if it's downloaded
       if (ModelService.isLocalModel(newModel)) {
         const localModelId = ModelService.extractLocalModelId(newModel);
-        console.log('🏠 Local model detected:', {
+        logger.log('🏠 Local model detected:', {
           originalModelId: newModel,
           extractedLocalModelId: localModelId,
         });
@@ -539,13 +536,13 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
         const isDownloaded = await LocalLlamaService.isModelDownloaded(
           localModelId
         );
-        console.log('📋 Download status check result:', {
+        logger.log('📋 Download status check result:', {
           localModelId,
           isDownloaded,
         });
 
         if (!isDownloaded) {
-          console.log('❌ Model not downloaded, showing alert');
+          logger.log('❌ Model not downloaded, showing alert');
           Alert.alert(
             'Model Not Downloaded',
             'This local model is not downloaded yet. Please download it from Settings first.',
@@ -559,7 +556,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           );
           return;
         } else {
-          console.log('✅ Model is downloaded, proceeding with selection');
+          logger.log('✅ Model is downloaded, proceeding with selection');
         }
       }
 
@@ -567,7 +564,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
 
       if (currentChat) {
         await updateChatModel(currentChat.id, newModel);
-        console.log('✅ Updated chat model to:', newModel);
+        logger.log('✅ Updated chat model to:', newModel);
 
         // Update the current chat object
         setCurrentChat(prev => (prev ? { ...prev, model: newModel } : null));
@@ -614,6 +611,25 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
     );
   }
 
+  if (setupIssue) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.setupStateContainer}>
+          <Text style={styles.setupStateIcon}>{setupIssue.icon}</Text>
+          <Text style={styles.setupStateTitle}>{setupIssue.title}</Text>
+          <Text style={styles.setupStateMessage}>{setupIssue.message}</Text>
+          <TouchableOpacity
+            style={styles.setupStateButton}
+            onPress={() => navigation.navigate('Settings')}
+            accessibilityRole="button"
+          >
+            <Text style={styles.setupStateButtonText}>Go to Settings</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
@@ -626,6 +642,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           <TouchableOpacity
             style={styles.conversationsButton}
             onPress={() => setShowConversations(true)}
+            accessibilityRole="button"
           >
             <Text style={styles.conversationsButtonText}>Conversations</Text>
           </TouchableOpacity>
@@ -640,6 +657,9 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
               <TouchableOpacity
                 style={styles.modelSelector}
                 onPress={() => setShowModelDropdown(!showModelDropdown)}
+                accessibilityRole="button"
+                accessibilityHint="Opens model list"
+                accessibilityState={{ expanded: showModelDropdown }}
               >
                 <Text style={styles.modelSelectorText}>{selectedModel}</Text>
                 <Text style={styles.dropdownArrow}>▼</Text>
@@ -649,6 +669,7 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
           <TouchableOpacity
             style={styles.newChatButton}
             onPress={() => createNewChat()}
+            accessibilityRole="button"
           >
             <Text style={styles.newChatButtonText}>New</Text>
           </TouchableOpacity>
@@ -671,6 +692,8 @@ const ChatbotScreen: React.FC<Props> = ({ navigation }) => {
                     handleModelChange(model.id);
                     setShowModelDropdown(false);
                   }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedModel === model.id }}
                 >
                   <View style={styles.modelOptionContent}>
                     <Text
@@ -945,6 +968,42 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       flex: 1,
       justifyContent: 'center',
       alignItems: 'center',
+    },
+    setupStateContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: currentTheme.spacing['4xl'],
+    },
+    setupStateIcon: {
+      fontSize: 64,
+      marginBottom: currentTheme.spacing.lg,
+    },
+    setupStateTitle: {
+      fontSize: currentTheme.typography.fontSizes['2xl'],
+      fontWeight: currentTheme.typography.fontWeights.bold,
+      color: currentTheme.colors.text,
+      marginBottom: currentTheme.spacing.base,
+      textAlign: 'center',
+    },
+    setupStateMessage: {
+      fontSize: currentTheme.typography.fontSizes.lg,
+      color: currentTheme.colors.textSecondary,
+      textAlign: 'center',
+      marginBottom: currentTheme.spacing.xl,
+      lineHeight: currentTheme.typography.fontSizes.lg * 1.4,
+    },
+    setupStateButton: {
+      paddingHorizontal: currentTheme.spacing.xl,
+      paddingVertical: currentTheme.spacing.md,
+      borderRadius: currentTheme.borderRadius.base,
+      backgroundColor: currentTheme.colors.primary,
+      ...currentTheme.shadows.sm,
+    },
+    setupStateButtonText: {
+      fontSize: currentTheme.typography.fontSizes.base,
+      color: currentTheme.colors.background,
+      fontWeight: currentTheme.typography.fontWeights.semibold,
     },
     loadingText: {
       marginTop: currentTheme.spacing.lg,

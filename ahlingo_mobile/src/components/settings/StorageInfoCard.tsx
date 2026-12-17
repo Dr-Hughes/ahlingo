@@ -56,7 +56,11 @@ const StorageInfoCard: React.FC<StorageInfoCardProps> = ({
       <Text style={styles.storageText}>
         Models Downloaded: {storageUsage.modelCount}
       </Text>
-      <TouchableOpacity style={styles.refreshButton} onPress={onRefresh}>
+      <TouchableOpacity
+        style={styles.refreshButton}
+        onPress={onRefresh}
+        accessibilityRole="button"
+      >
         <Text style={styles.refreshButtonText}>Refresh</Text>
       </TouchableOpacity>
     </View>

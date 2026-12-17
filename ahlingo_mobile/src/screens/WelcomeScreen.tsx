@@ -13,12 +13,12 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../contexts/ThemeContext';
+import { getLanguages, getDifficulties } from '../services/DatabaseService';
 import {
-  getLanguages,
-  getDifficulties,
   setUserSetting,
   getUserId,
-} from '../services/RefactoredDatabaseService';
+  DEFAULT_USERNAME,
+} from '../services/UserService';
 import { setSettings } from '../store/slices/settingsSlice';
 import { useDispatch } from 'react-redux';
 import { Language, Difficulty } from '../types';
@@ -111,7 +111,7 @@ const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
       setSaving(true);
 
       // Create new user with default username
-      const username = 'default_user';
+      const username = DEFAULT_USERNAME;
       const userId = await getUserId(username);
 
       if (!userId) {
@@ -178,6 +178,10 @@ const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
                 selectedLanguage === language.language && styles.selectedOption,
               ]}
               onPress={() => setSelectedLanguage(language.language)}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: selectedLanguage === language.language,
+              }}
             >
               <Text style={styles.flagEmoji}>
                 {languageFlags[language.language] || '🌐'}
@@ -208,6 +212,11 @@ const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
                   styles.selectedDifficulty,
               ]}
               onPress={() => setSelectedDifficulty(difficulty.difficulty_level)}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected:
+                  selectedDifficulty === difficulty.difficulty_level,
+              }}
             >
               <Text
                 style={[
@@ -262,6 +271,7 @@ const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
             <TouchableOpacity
               style={styles.settingsButton}
               onPress={handleOpenVoiceSettings}
+              accessibilityRole="button"
             >
               <Text style={styles.settingsButtonText}>Open Voice Settings</Text>
             </TouchableOpacity>
@@ -294,6 +304,7 @@ const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
           style={[styles.getStartedButton, saving && styles.disabledButton]}
           onPress={handleGetStarted}
           disabled={saving}
+          accessibilityRole="button"
         >
           {saving ? (
             <ActivityIndicator size="small" color={theme.colors.surface} />

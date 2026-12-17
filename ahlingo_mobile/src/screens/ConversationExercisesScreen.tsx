@@ -7,29 +7,32 @@ import {
   ActivityIndicator,
   Alert,
   TouchableOpacity,
-  BackHandler,
 } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import {
-  RouteProp,
-  useFocusEffect,
-  usePreventRemove,
-} from '@react-navigation/native';
+import { RouteProp } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 import { RootStackParamList, ExerciseInfo } from '../types';
 import { RootState } from '../store';
-import { ConversationView } from '../components';
+import { ConversationView, ShuffleProgressBar } from '../components';
 import {
   getRandomConversationExerciseForTopic,
   getConversationExerciseData,
+  recordExerciseAttemptForCurrentUser,
+} from '../services/ExerciseFacadeService';
+import {
   getConversationSummary,
   getRandomConversationSummaries,
-  getTopicNameForExercise,
-  getUserContext,
-  recordExerciseAttemptForCurrentUser,
-} from '../services/RefactoredDatabaseService';
+} from '../services/ConversationExerciseService';
+import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
 import TTSService from '../services/TTSService';
+import { cleanText } from '../utils/textUtils';
+import { shuffleArray } from '../utils/arrayUtils';
+import {
+  useShuffleExitGuard,
+  useExerciseParamsGuard,
+} from '../hooks/useShuffleExitGuard';
 
 type ConversationExercisesScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -69,14 +72,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
   const { settings } = useSelector((state: RootState) => state.settings);
   const { theme } = useTheme();
 
-  // Safety check: if no topicId or exerciseInfo is provided, go back
-  useEffect(() => {
-    if (!topicId && !exerciseInfo) {
-      Alert.alert('Error', 'No topic selected. Please select a topic first.');
-      navigation.goBack();
-      return;
-    }
-  }, [topicId, exerciseInfo, navigation]);
+  useExerciseParamsGuard(topicId, exerciseInfo, navigation);
 
   const [loading, setLoading] = useState(true);
   const [currentExercise, setCurrentExercise] = useState<ExerciseInfo | null>(
@@ -94,8 +90,6 @@ const ConversationExercisesScreen: React.FC<Props> = ({
     score: 0,
   });
   const [userLanguage, setUserLanguage] = useState<string>('French');
-  const [userDifficulty, setUserDifficulty] = useState<string>('Beginner');
-  const [topicName, setTopicName] = useState<string>('');
 
   useEffect(() => {
     if (topicId || exerciseInfo) {
@@ -103,67 +97,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
     }
   }, [topicId, exerciseInfo]);
 
-  // Handle back button press when in shuffle mode
-  const handleBackPress = useCallback(() => {
-    if (shuffleContext) {
-      Alert.alert(
-        'Exit Shuffle?',
-        'Your progress will be lost if you exit now.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Exit',
-            style: 'destructive',
-            onPress: () => navigation.navigate('MainMenu'),
-          },
-        ]
-      );
-      return true; // Prevent default back action
-    }
-    return false; // Allow default back action for normal mode
-  }, [shuffleContext, navigation]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (shuffleContext) {
-        const onBackPress = () => handleBackPress();
-        const subscription = BackHandler.addEventListener(
-          'hardwareBackPress',
-          onBackPress
-        );
-        return () => subscription.remove();
-      }
-    }, [shuffleContext, handleBackPress])
-  );
-
-  // Prevent removal when in shuffle mode and show warning
-  usePreventRemove(!!shuffleContext, ({ data }) => {
-    Alert.alert(
-      'Exit Shuffle?',
-      'Your progress will be lost if you exit now.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Exit',
-          style: 'destructive',
-          onPress: () => navigation.navigate('MainMenu'),
-        },
-      ]
-    );
-  });
-
-  // Clean text to handle spacing issues around punctuation
-  const cleanText = (text: string): string => {
-    return (
-      text
-        // Attach punctuation to the preceding word (remove spaces before punctuation)
-        .replace(/\s+([.,!?;:])/g, '$1')
-        // Normalize multiple spaces to single space
-        .replace(/\s+/g, ' ')
-        // Trim leading and trailing spaces
-        .trim()
-    );
-  };
+  useShuffleExitGuard(shuffleContext, navigation);
 
   const loadConversationData = async () => {
     try {
@@ -183,12 +117,12 @@ const ConversationExercisesScreen: React.FC<Props> = ({
         userContext.settings.difficulty || settings.difficulty || 'Beginner';
 
       setUserLanguage(language);
-      setUserDifficulty(difficulty);
 
       let exercise: ExerciseInfo | null = null;
 
-      // Check if we're in shuffle mode and have a specific exercise
-      if (shuffleContext && exerciseInfo) {
+      // Use the specific exercise if one was provided (e.g. shuffle mode or
+      // retrying a specific failed exercise) instead of a random one.
+      if (exerciseInfo) {
         exercise = exerciseInfo;
       } else if (topicId) {
         // Get random conversation exercise for this topic (prioritizing untried exercises)
@@ -221,10 +155,6 @@ const ConversationExercisesScreen: React.FC<Props> = ({
 
       setConversationData(cleanedData);
 
-      // Get topic name
-      const topicNameResult = await getTopicNameForExercise(exercise.id);
-      setTopicName(topicNameResult || 'Unknown Topic');
-
       // Get the correct answer and wrong options
       const correctSummary = await getConversationSummary(exercise.id);
       const wrongSummaries = await getRandomConversationSummaries(
@@ -241,7 +171,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
 
         // Create options array with correct answer in random position
         const options = [cleanCorrectSummary, ...cleanWrongSummaries];
-        const shuffledOptions = options.sort(() => Math.random() - 0.5);
+        const shuffledOptions = shuffleArray(options);
 
         setQuizState(prev => ({
           ...prev,
@@ -259,7 +189,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
         );
 
         const options = [cleanCorrectSummary, ...cleanWrongSummaries];
-        const shuffledOptions = options.sort(() => Math.random() - 0.5);
+        const shuffledOptions = shuffleArray(options);
 
         setQuizState(prev => ({
           ...prev,
@@ -323,11 +253,18 @@ const ConversationExercisesScreen: React.FC<Props> = ({
   const handleNextExercise = () => {
     if (shuffleContext && quizState.hasAnswered) {
       // In shuffle mode, proceed to next exercise in shuffle
-      shuffleContext.onComplete(quizState.isCorrect || false);
+      shuffleContext.onComplete(quizState.isCorrect ? 'correct' : 'incorrect');
     } else {
       // In normal mode, load a new exercise
       loadConversationData();
     }
+  };
+
+  const handleSkip = () => {
+    // Skipping bypasses handleOptionPress entirely, so no attempt is ever
+    // recorded for this exercise - it should not count as a wrong answer
+    // or show up in Retry Mistakes.
+    shuffleContext?.onComplete('skipped');
   };
 
   const styles = createStyles(theme);
@@ -349,8 +286,36 @@ const ConversationExercisesScreen: React.FC<Props> = ({
           <TouchableOpacity
             style={styles.refreshButton}
             onPress={handleRefresh}
+            accessibilityRole="button"
           >
-            <Text style={styles.refreshButtonText}>🔄 New Exercise</Text>
+            <View style={styles.buttonContent}>
+              <Icon
+                name="refresh"
+                size={theme.typography.fontSizes.base}
+                color={theme.colors.background}
+              />
+              <Text style={styles.refreshButtonText}> New Exercise</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Shuffle progress + skip - only shown during a shuffle session */}
+      {shuffleContext && (
+        <View style={styles.shuffleHeader}>
+          <View style={styles.shuffleProgressWrapper}>
+            <ShuffleProgressBar
+              current={shuffleContext.currentChallenge}
+              total={shuffleContext.totalChallenges}
+            />
+          </View>
+          <TouchableOpacity
+            style={styles.skipButton}
+            onPress={handleSkip}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.skipButtonText}>Skip</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -377,63 +342,109 @@ const ConversationExercisesScreen: React.FC<Props> = ({
           style={styles.optionsContainer}
           showsVerticalScrollIndicator={false}
         >
-          {quizState.options.map((option, index) => (
-            <TouchableOpacity
-              key={index}
-              style={[
-                styles.optionButton,
-                quizState.selectedOption === index && styles.selectedOption,
-                quizState.hasAnswered &&
-                  option === quizState.correctAnswer &&
-                  styles.correctOption,
-                quizState.hasAnswered &&
-                  quizState.selectedOption === index &&
-                  option !== quizState.correctAnswer &&
-                  styles.incorrectOption,
-              ]}
-              onPress={() => handleOptionPress(index)}
-              disabled={quizState.hasAnswered}
-            >
-              <Text
+          {quizState.options.map((option, index) => {
+            const isSelected = quizState.selectedOption === index;
+            const isCorrectOption = option === quizState.correctAnswer;
+            const showCorrectIcon = quizState.hasAnswered && isCorrectOption;
+            const showIncorrectIcon =
+              quizState.hasAnswered && isSelected && !isCorrectOption;
+
+            return (
+              <TouchableOpacity
+                key={index}
                 style={[
-                  styles.optionText,
-                  quizState.selectedOption === index &&
-                    styles.selectedOptionText,
-                  quizState.hasAnswered &&
-                    option === quizState.correctAnswer &&
-                    styles.correctOptionText,
+                  styles.optionButton,
+                  isSelected && styles.selectedOption,
+                  showCorrectIcon && styles.correctOption,
+                  showIncorrectIcon && styles.incorrectOption,
                 ]}
+                onPress={() => handleOptionPress(index)}
+                disabled={quizState.hasAnswered}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: isSelected,
+                  disabled: quizState.hasAnswered,
+                }}
               >
-                {option}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <View style={styles.optionContent}>
+                  <Text
+                    style={[
+                      styles.optionText,
+                      isSelected && styles.selectedOptionText,
+                      showCorrectIcon && styles.correctOptionText,
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                  {showCorrectIcon && (
+                    <Icon
+                      name="check-circle"
+                      size={theme.typography.fontSizes.lg}
+                      color={theme.colors.success}
+                      style={styles.optionIcon}
+                    />
+                  )}
+                  {showIncorrectIcon && (
+                    <Icon
+                      name="cancel"
+                      size={theme.typography.fontSizes.lg}
+                      color={theme.colors.error}
+                      style={styles.optionIcon}
+                    />
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
 
         {/* Feedback */}
         {quizState.hasAnswered && (
           <View style={styles.feedbackContainer}>
-            <Text
-              style={[
-                styles.feedbackText,
-                quizState.isCorrect
-                  ? styles.correctFeedback
-                  : styles.incorrectFeedback,
-              ]}
-            >
-              {quizState.isCorrect ? '✅ Correct!' : '❌ Incorrect. Try again!'}
-            </Text>
+            <View style={styles.feedbackRow}>
+              <Icon
+                name={quizState.isCorrect ? 'check-circle' : 'cancel'}
+                size={theme.typography.fontSizes.xl}
+                color={
+                  quizState.isCorrect
+                    ? theme.colors.success
+                    : theme.colors.error
+                }
+              />
+              <Text
+                style={[
+                  styles.feedbackText,
+                  quizState.isCorrect
+                    ? styles.correctFeedback
+                    : styles.incorrectFeedback,
+                ]}
+              >
+                {quizState.isCorrect ? ' Correct!' : ' Incorrect. Try again!'}
+              </Text>
+            </View>
             <TouchableOpacity
               style={styles.nextButton}
               onPress={handleNextExercise}
+              accessibilityRole="button"
             >
-              <Text style={styles.nextButtonText}>
-                {shuffleContext
-                  ? quizState.isCorrect
-                    ? '✅ Perfect! Next Exercise'
-                    : '➡️ Next Exercise'
-                  : 'Next Exercise'}
-              </Text>
+              <View style={styles.buttonContent}>
+                {shuffleContext && (
+                  <Icon
+                    name={
+                      quizState.isCorrect ? 'check-circle' : 'arrow-forward'
+                    }
+                    size={theme.typography.fontSizes.lg}
+                    color={theme.colors.background}
+                  />
+                )}
+                <Text style={styles.nextButtonText}>
+                  {shuffleContext
+                    ? quizState.isCorrect
+                      ? ' Perfect! Next Exercise'
+                      : ' Next Exercise'
+                    : 'Next Exercise'}
+                </Text>
+              </View>
             </TouchableOpacity>
           </View>
         )}
@@ -442,6 +453,7 @@ const ConversationExercisesScreen: React.FC<Props> = ({
             <TouchableOpacity
               style={styles.nextButton}
               onPress={handleNextExercise}
+              accessibilityRole="button"
             >
               <Text style={styles.nextButtonText}>Next Exercise</Text>
             </TouchableOpacity>
@@ -487,6 +499,37 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
     refreshButtonText: {
       color: currentTheme.colors.background,
       fontSize: currentTheme.typography.fontSizes.base,
+      fontWeight: currentTheme.typography.fontWeights.semibold,
+    },
+    buttonContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    shuffleHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: currentTheme.colors.surface,
+      paddingVertical: currentTheme.spacing.md,
+      paddingHorizontal: currentTheme.spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: currentTheme.colors.border,
+    },
+    shuffleProgressWrapper: {
+      flex: 1,
+    },
+    skipButton: {
+      marginLeft: currentTheme.spacing.base,
+      paddingVertical: currentTheme.spacing.xs,
+      paddingHorizontal: currentTheme.spacing.base,
+      borderRadius: currentTheme.borderRadius.base,
+      borderWidth: 1,
+      borderColor: currentTheme.colors.border,
+      backgroundColor: currentTheme.colors.background,
+    },
+    skipButtonText: {
+      color: currentTheme.colors.textSecondary,
+      fontSize: currentTheme.typography.fontSizes.sm,
       fontWeight: currentTheme.typography.fontWeights.semibold,
     },
     conversationContainer: {
@@ -536,7 +579,16 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       borderColor: currentTheme.colors.error,
       backgroundColor: currentTheme.colors.errorLight,
     },
+    optionContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    optionIcon: {
+      marginLeft: currentTheme.spacing.sm,
+    },
     optionText: {
+      flex: 1,
       fontSize: currentTheme.typography.fontSizes.lg,
       color: currentTheme.colors.text,
       lineHeight: 22,
@@ -553,11 +605,16 @@ const createStyles = (currentTheme: ReturnType<typeof useTheme>['theme']) =>
       paddingVertical: currentTheme.spacing.md,
       alignItems: 'center',
     },
+    feedbackRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: currentTheme.spacing.base,
+    },
     feedbackText: {
       fontSize: currentTheme.typography.fontSizes.xl,
       fontWeight: currentTheme.typography.fontWeights.semibold,
       textAlign: 'center',
-      marginBottom: currentTheme.spacing.base,
     },
     correctFeedback: {
       color: currentTheme.colors.success,

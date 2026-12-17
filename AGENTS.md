@@ -20,26 +20,40 @@ ahlingo/
 ├── content/                          # Content generation system
 │   ├── generate_content.py           # Main entry point for exercise generation
 │   ├── generate_images.py            # Main entry point for image generation
+│   ├── generate_audio.py             # Main entry point for pronunciation-audio packs
 │   ├── generation/
 │   │   ├── core/
-│   │   │   ├── llm_client.py         # OpenAI-compatible client (structured output via tool-calling)
-│   │   │   ├── exercise_generator.py # Per-exercise-type generation, built on llm_client
-│   │   │   ├── audio_generator.py    # TTS audio generation
+│   │   │   ├── llm_client.py         # OpenAI-compatible client (json_schema / tool-call structured output)
+│   │   │   ├── prompts.py            # System prompts, CEFR descriptors, cache-friendly prompt blocks
+│   │   │   ├── exercise_generator.py # Batched curriculum-spine / exercise / repair generation
+│   │   │   ├── batch_validator.py    # Batched LLM validation with per-item verdicts
+│   │   │   ├── pipeline.py           # Per-unit pipeline: checks → similarity → validation → repair
+│   │   │   ├── quality_layers.py     # Dictionary + LanguageTool glue used by the pipeline
+│   │   │   ├── audio_key.py          # Audio clip key (contract with the app)
+│   │   │   ├── audio_packs.py        # Text collection, voice backends, clip cache, pack writing
 │   │   │   ├── image_generator.py    # ComfyUI/FLUX.1 clip-art image generation
 │   │   │   ├── descriptors_generator.py # Image prompt/descriptor generation
 │   │   │   └── model_downloader.py   # Downloads models/LoRAs for the image pipeline
 │   │   ├── models/
-│   │   │   ├── models.py             # Pydantic models for exercise types (also the tool schemas)
+│   │   │   ├── curriculum_models.py  # Schemas for spine, batched exercises and verdicts
+│   │   │   ├── models.py             # Legacy single-exercise + image models
 │   │   │   └── validation_models.py  # Validation result models (also tool schemas)
 │   │   ├── utils/
 │   │   │   ├── assistants.py         # Default example templates per language
-│   │   │   ├── exercise_converters.py # Text conversion & validation prompts
+│   │   │   ├── checks.py             # Deterministic checks, transliteration, similarity index
+│   │   │   ├── dictionary.py         # Wiktionary (kaikki.org) index build + vocabulary enrichment
+│   │   │   ├── grammar_check.py      # LanguageTool wrapper (rule filtering, stress stripping)
+│   │   │   ├── exercise_converters.py # Text conversion & validation prompts (legacy validator)
 │   │   │   └── database_validator.py # Bulk re-validation of exercises already in the DB
 │   │   ├── config/
 │   │   │   └── database_generation.json # Generation config (languages, topics, LLM settings)
 │   │   └── CONTENT_GENERATION.md     # Detailed generation docs
 │   ├── database/
-│   │   ├── database_manager.py       # SQLite schema + CRUD operations
+│   │   ├── database_manager.py       # SQLite schema + CRUD operations (+ additive migrations)
+│   │   ├── content_store.py          # Single-connection batched writer used by generation
+│   │   ├── split_database.py         # Generated DB -> content.db + userdata_template.db
+│   │   ├── publish_content.py        # content.db + manifest (+ audio section) -> GitHub releases
+│   │   ├── enrich_vocabulary.py      # Re-apply dictionary grounding to an existing DB
 │   │   └── database_populator.py     # Database population utilities
 │   └── tests/                        # Generation tests
 ├── ahlingo_mobile/                   # React Native mobile app
@@ -73,97 +87,95 @@ ahlingo/
 
 ### Architecture
 
-The generation system talks to a local LLM via an OpenAI-compatible API using the standard `openai` SDK. Structured output is obtained via native tool-calling: each exercise type is a Pydantic model, its JSON schema becomes a forced tool call, and the API response is validated straight into that model (with a self-repair retry on a validation error). See `content/generation/core/llm_client.py`.
+Curriculum-first, batched generation against **any OpenAI-compatible endpoint** (standard `openai` SDK). Structured output uses `response_format: json_schema` (constrained decoding) by default, with automatic fallback to a forced tool call; every reply is validated into a Pydantic model with a repair turn on error. Full docs: `content/generation/CONTENT_GENERATION.md`.
 
-**Pipeline**: Config → LLM Generation (tool-call forced to a Pydantic schema) → Validation → Similarity Check → SQLite Database
+**Pipeline per unit (language × level × topic)**: curriculum spine (lessons + vocabulary, 1 call; 6+2 words per lesson, best 6 accepted kept, lessons left with < 5 words topped up by a small call) → pairs derived from each lesson's stored vocabulary → conversations / translations / fill-in-blank written in batches against the spine → for every item: deterministic auto-fixes (gender only for nouns, trims, blank refill, homoglyphs) → dictionary grounding (vocabulary) → deterministic checks → LanguageTool → similarity/dedupe → batched LLM validation (one call per batch, per-item verdicts) → only rejected items regenerated with the issues as feedback (≤2 rounds; the same failure twice → a fresh item instead) → one SQLite transaction per batch. Units run in a small worker pool sharing one WAL connection. Re-running resumes (lessons that already have an exercise of a type are skipped).
 
 ### Key File: `content/generate_content.py`
 
-Main entry point. Run from repo root:
-```bash
-python content/generate_content.py
-```
-
-CLI options:
-- `--config` - Path to config JSON (default: `content/generation/config/database_generation.json`)
-- `--db-path` - Output database path (default: `database/languageLearningDatabase.db`)
-- `--languages French,Spanish` - Filter languages
-- `--levels beginner,intermediate` - Filter difficulty levels
-- `--topics "Food,Travel"` - Filter topics
-- `--exercise-types conversations,fill_in_blank` - Filter exercise types
-- `--generation-model model_name` - Override LLM model
-- `--validation-model model_name` - Override validation model
-- `--debug` - Show prompt/response debug info
-- `--no-think` - Prepend `/no_think` to prompts (for non-reasoning models)
-- `--dry-run` - Generate without database insertion
-- `--max-combinations N` - Limit combinations for testing
-- `--add-language Portuguese` - Incremental: add new language
-- `--retry-failures failures_2025.json` - Retry failed generations
+Run from repo root (`uv run python content/generate_content.py ...`). CLI options:
+- `--config`, `--db-path` (default `database/languageLearningDatabase.db`)
+- `--languages French,Ukrainian`, `--levels beginner,advanced`, `--topics "A;B"` (topics contain commas; `;` separates), `--exercise-types pairs,conversations,translations,fill_in_blank`, `--max-units N`
+- Endpoint (CLI > env > config): `--base-url`/`--api-key`/`--model` (env `AHLINGO_LLM_BASE_URL`/`_API_KEY`/`_MODEL`), `--validation-base-url`/`--validation-api-key`/`--validation-model` (env `AHLINGO_VALIDATION_LLM_*`; defaults to the generation endpoint/model). No `auto` model: startup errors if the model is not served.
+- `--lessons N`, `--batch-size TYPE=N` (repeatable), `--concurrency N`, `--generation-thinking on|off`, `--validation-thinking on|off`, `--validation-batch-size N`, `--no-think`, `--no-validate`, `--repair-rounds N`
+- `--dictionary on|off`, `--dictionary-dir DIR`, `--languagetool on|off`
+- `--dry-run` (works on a temp copy of the DB), `--debug`, `--failures-dir`
+- `--add-language/--add-level/--add-topic`, `--retry-failures logs/generation/run_X.json` (regenerates only the failed lessons; `--languages/--levels/--topics` narrow it; thin stored lessons are topped up, not regenerated)
 
 ### Configuration: `content/generation/config/database_generation.json`
 
-Defines:
-- LLM server URL (default: `http://localhost:11434/v1`)
-- Languages, levels, topics, exercise types
-- Per-exercise-type temperatures
-- `lessons_per_combination` (default: 10 exercises per language/level/topic/type combo)
-- `max_retries` (default: 5)
-- `validation_threshold` (default: 6/10 minimum quality score)
+- `llm.generation` / `llm.validation`: `base_url`, `api_key` (optional, empty for keyless servers), `model`, `timeout`, `max_tokens`, `structured_output` (`json_schema`|`tools`), `thinking_control` (`chat_template_kwargs`|`none`), `schema_length_limits` (send generous `maxLength` caps; oMLX honours them), `thinking_sampling` / `non_thinking_sampling`, optional `reasoning_effort`
+- languages, levels, topics, exercise types
+- `generation_settings`: `lessons_per_combination` (lessons per unit = exercises per type, default 10), `vocab_per_lesson`, `vocab_overgenerate` (2), `vocab_topup`, `min_pairs` (5), `fresh_on_repeat`, `batch_sizes` per type, `concurrency`, `thinking_generation` (off) / `thinking_validation` (on), `validation_batch_size`, `validation_threshold` (6), `similarity_threshold` (0.6), `repair_rounds` (2), `dedupe_prompt_limit`, optional `exercise_temperatures`, `dictionary` (`enabled`, `index_dir`, `spellcheck_unknown`), `languagetool` (`enabled`, `language_map`, `disabled_categories`/`disabled_rules`/`extra_disabled_rules`/`disabled_rules_by_language`, `ignore_words`, `ignore_capitalized`)
 
-### Generator: `content/generation/core/exercise_generator.py`
+### Generation modules (`content/generation/`)
 
-Each exercise type is generated as a single object via `LLMClient.generate()` (forced tool-calling):
-- `generate_conversation()` - 1 dialogue with culturally-appropriate speaker names
-- `generate_pairs()` - 5-7 English↔target language word pairs (one exercise, bundled)
-- `generate_translation()` - 1 English↔target language sentence pair
-- `generate_fill_in_blank()` - 1 sentence with blank, correct answer, 2 distractors
-
-Conversations and translations request exactly the one exercise that gets inserted, rather
-than a batch that's mostly discarded (the historical `outlines`-based generator asked for a
-batch of e.g. 2-4 conversations and just used the first, wasting most of the generation).
-
-Each generator fetches existing exercises from the database as examples to ensure diversity.
+- `core/llm_client.py` – `LLMSettings` resolution, `LLMClient.generate()` (thinking toggle via `extra_body.chat_template_kwargs.enable_thinking`, sampling profiles, token accounting)
+- `core/prompts.py` – fixed system prompt + CEFR descriptors (Beginner=A1–A2, Intermediate=B1–B2, Advanced=C1; stored strings unchanged) + prompt blocks in prefix-cache-friendly order
+- `core/exercise_generator.py` – `generate_spine`, `generate_exercises`, `generate_all_types`, `repair_items`, `generate_lesson_vocab` (top-up / fresh words for one lesson), `generate_with_fallback` (halves failing batches)
+- `core/batch_validator.py`, `core/pipeline.py` (`UnitPipeline`), `models/curriculum_models.py` (schemas), `utils/checks.py` (deterministic checks, blank construction, Ukrainian transliteration, `SimilarityIndex`)
+- `content/database/revalidate_exercises.py` – re-validate stored exercises with the pipeline validator (thinking on); `--apply` deletes rejected ones so a normal generation run refills those lessons (dry run by default)
+- Legacy: `utils/exercise_converters.py` + `models/validation_models.py` + `utils/database_validator.py` (bulk re-validation of an existing DB)
 
 ### Validation
 
-After generation, each exercise is validated by a separate LLM call:
-1. Exercise converted to text via `exercise_converters.py`
-2. Validation prompt sent to LLM
-3. Quality score (1-10) parsed from response
-4. Exercises below `validation_threshold` are rejected
-5. Fill-in-blank exercises have additional checks (unambiguous answers, no blanks in translation)
-6. Similarity check against existing exercises (threshold: 0.6)
+0a. Auto-fixes in code before any check (`checks.normalize_item`): gender only for nouns / plural only for nouns+adjectives, target-language asides stripped from English glosses, over-long example/explanation fields trimmed at a sentence boundary, a blanked fill-in-blank sentence refilled with its answer, Latin look-alike letters in Ukrainian words swapped, repeated-speaker turns merged; small length tolerance (translations ≤ 35 words, fill-in-blank sentences ≤ 30). String fields carry generous schema-only `maxLength` caps.
+0. Dictionary grounding (vocabulary): stressed form / gender / plural / `gen. sg.` form taken from English Wiktionary (kaikki.org extract, local SQLite index in `~/.cache/ahlingo/dictionaries/<code>.sqlite`) when the word is found and its gloss matches; provenance in `vocabulary.dict_source`/`dict_verified`/`ipa`. Wiktionary is CC BY-SA 4.0: shipped data derived from it needs attribution. Build: `uv run python -I content/generation/utils/dictionary.py build --lang uk --input <kaikki .jsonl.gz>` (downloads are untrusted data: keep outside the repo, never commit)
+1. Deterministic: fill-in-blank blank cut in code from the full sentence (exactly one `_`, `blank_position` computed, answer a whole word occurring once, distractors distinct ignoring case/accents and absent from the sentence); script checks (Ukrainian Cyrillic only, no ы/э/ъ/ё; no Cyrillic in French/English); French nouns carry articles; Ukrainian stress-mark sanity; conversation structure; no empty fields
+1b. LanguageTool (local, `language_tool_python`, Java ≥ 17) on target-language text of every item; matches are repair issues; skipped with a warning if unavailable
+2. Similarity vs existing items (same language/level/topic) and items accepted this run (folded exact match or word-Jaccard ≥ 0.6)
+3. Batched LLM validation, thinking on: per-item `score`, `acceptable`, `issues` (+ `unambiguous` for fill-in-blank; `stress_correct`/`case_note_correct` for Ukrainian vocabulary – doubted stress/notes are stored NULL)
+4. Rejected items are repaired with their issues as feedback (Ukrainian words rejected only over stress/case note are kept with those fields NULL); final failures (with full attempt history) go to the run report `logs/generation/run_*.json`
 
 ### Database Schema
 
 The SQLite database (`database/languageLearningDatabase.db`) has these key tables:
-- `exercises_info` - Core metadata (name, language_id, topic_id, difficulty_id, exercise_type, lesson_id)
-- `languages`, `difficulties`, `topics` - Lookup tables
-- `pair_exercises` - Word pairs (exercise_id FK, language_1/2, content_1/2)
-- `conversation_exercises` - Dialogue turns (exercise_id FK, order, speaker, message)
+- `exercises_info` - Core metadata (exercise_name, language_id, topic_id, difficulty_id, exercise_type, lesson_id, has_been_validated) + nullable `lesson_order`, `grammar_note`, `quality_score`
+- `languages` (+ nullable BCP-47 `code`, e.g. `fr`/`uk`), `difficulties`, `topics` - Lookup tables
+- `pair_exercises` - Word pairs (exercise_id FK, language_1/2, content_1/2) + nullable `language_2_stressed`, `language_2_transliteration`, `vocabulary_id`
+- `conversation_exercises` - Dialogue turns (exercise_id FK, order, speaker, message) + nullable `english_translation`
 - `conversation_summaries` - Summary per exercise
 - `translation_exercises` - Sentence translations (exercise_id FK, language_1/2, content_1/2)
-- `fill_in_blank_exercises` - Blank exercises (exercise_id FK, sentence, correct_answer, incorrect_1/2, blank_position, translation)
+- `fill_in_blank_exercises` - Blank exercises (exercise_id FK, sentence, correct_answer, incorrect_1/2, blank_position, translation) + nullable `explanation`, `why_wrong_1`, `why_wrong_2`
+- `lessons` (new) - one row per curriculum lesson: `lesson_id` (e.g. `fr-beginner-food-drinks-and-restaurants-L03`), unit ids, `lesson_order`, title, scenario, grammar_focus
+- `vocabulary` (new) - per language/level/topic/lesson: lemma, display_form (French nouns with article), english, part_of_speech, gender, plural, stressed (Ukrainian, U+0301), transliteration, case_government, example_sentence/translation, quality_score + nullable `dict_source`, `dict_verified`, `ipa` (dictionary provenance)
+- `exercise_vocabulary` (new) - exercise ↔ vocabulary links
 - `pronunciation_audio` - TTS audio blobs
 - `users`, `user_exercise_attempts`, `user_settings` - User data
 - `chat_details`, `chat_histories` - Chatbot sessions
 - `database_metadata` - Version tracking
 
+Schema changes are additive only (nullable columns / new tables via `LanguageDB._update_schema`): the app reads exercise tables with `SELECT *`.
+
+`content/database/enrich_vocabulary.py --db X.db [--apply]` re-applies dictionary grounding to an existing DB (vocabulary + derived `pair_exercises.language_2_stressed`/`language_2_content`); dry run by default.
+
+`content/database/split_database.py --source X.db --out-dir DIR [--version N]` builds the app's `content.db` + `userdata_template.db` with `exercise_id` indexes on every detail table and an `exercises_info(language_id, difficulty_id, topic_id, exercise_type)` index (it does not bump the app's version constant).
+
 ### Audio Generation
 
-The `TTS` Python library (with XTTS-v2) generates pronunciation audio. Special handling for Ukrainian with native TTS. Audio stored as BLOBs in `pronunciation_audio` table.
+`content/generate_audio.py` (library: `content/generation/core/audio_packs.py`) pre-generates pronunciation audio as **per-unit packs** the app downloads per language. The `pronunciation_audio` table is legacy and unused by the app.
+
+- **What is voiced** (target language only, never vocabulary example sentences): pairs `language_2_content` (synthesised from `language_2_stressed`, else `vocabulary.stressed`); translations `language_2_content` trimmed; fill-in-blank `sentence` with its first `_` replaced by `correct_answer` (what `FillBlank.svelte` speaks); every conversation `message`.
+- **Voices** (config `audio` block in `database_generation.json`, keyed by `languages.code`): French = Kokoro-82M `ff_siwis` over the oMLX `/v1/audio/speech` endpoint; Ukrainian = Piper `uk_UA-ukrainian_tts-medium` locally via onnxruntime (speaker `tetiana`; in conversations the second distinct speaker is `mykyta`, further speakers alternate). Ukrainian words use the DB stress; other text without U+0301 is stressed with `ukrainian-word-stress` (Stanza); digits are spelled out with `num2words` (the voice has no digits). Models live outside the repo in `~/.cache/ahlingo/tts/` (untrusted data: run with `python -I`).
+- **Format**: Opus 24 kbps mono WebM (`audio/webm`), silence trimmed, 60 ms padding each end (ffmpeg with libopus required).
+- **Key** (contract with the app, `audio_key.py`): `sha256(norm(text))[:32]` hex, `norm` = NFC → drop U+0301 → collapse whitespace → trim, over the *display* text the app passes to `speak()`.
+- **Pack**: one per unit (`lesson_id` minus `-LNN`, e.g. `fr-beginner-food-drinks-and-restaurants`), SQLite `audio(key, text, dur_ms, data)` + `meta(k, v)` (`lang`, `unit`, `voice`, `mime`, `format_version`=1), named `<unit>-<sha256[:12]>.sqlite` (unchanged content keeps its name), written to `dist/audio/<code>/`; stale packs are removed.
+- **Cache**: `~/.cache/ahlingo/audio/cache.sqlite`, keyed by voice + speaker + format + synthesis text (plus cached stress-tagger output), so a re-run only synthesises new text.
+- **Run**: `uv sync --extra audio`, then `uv run --extra audio python -I content/generate_audio.py --db database/<db>.db --languages fr,uk` (`--out dist/audio`, `--dry-run` counts texts and estimates time, `--verify` checks every spoken text has a clip).
+- **Publish**: `publish_content.py --audio-dir dist/audio` adds an optional top-level `audio` section to `content-manifest.json` (`{code: {voice, mime, total_size, packs: [{id, file, url, sha256, size, items}]}}`); `--upload` creates release `audio-<code>` if missing and uploads only the pack files it lacks, before the manifest.
+- **Credits**: French voice Kokoro-82M (Apache-2.0) trained on the SIWIS French Speech Synthesis Database (CC BY 4.0); Ukrainian voice Piper `ukrainian_tts` (MIT, dataset CC0). The app's About screen must credit them; licence texts go to `dist/audio/LICENSES.md`.
 
 ### Python Dependencies
 
 ```
 huggingface_hub  # Model downloads for the image generation pipeline
-openai           # LLM API client (structured output via tool-calling)
-pydantic         # Data models / tool schemas
+language_tool_python  # Local LanguageTool grammar/spelling check (needs Java)
+openai           # LLM API client (OpenAI-compatible endpoints)
+pydantic         # Data models / output schemas
 tqdm             # Progress bars
-TTS              # Text-to-speech
 ```
 
-Install: `pip install -r requirements.txt`
+Install: `pip install -r requirements.txt`, or `uv sync` (pyproject.toml covers the generation pipeline; `uv sync --extra audio` adds numpy, onnxruntime, num2words and ukrainian-word-stress for audio packs). Tests: `uv run pytest content/tests` (offline; the live-server test runs only with `AHLINGO_INTEGRATION=1`).
 
 ### Image Generation
 
@@ -300,7 +312,7 @@ When you generate new content and want to ship it to the mobile app:
 
 1. Run generation: `python content/generate_content.py`
 2. Increment `DATABASE_CONFIG.CONTENT_DB.VERSION` in `ahlingo_mobile/src/utils/constants.ts`
-3. Copy the new `database/languageLearningDatabase.db` → split into `content.db` + `userdata_template.db`
+3. Split the generated DB: `python content/database/split_database.py --source database/<db>.db --out-dir <dir> --version <same number>`
 4. Place `content.db` and `userdata_template.db` in `ahlingo_mobile/assets/databases/`
 5. The app will auto-update on next install (version check in `ensureDatabaseCopied()`)
 
@@ -335,5 +347,5 @@ Note: workflow files only take effect from the repo root's `.github/workflows/` 
 - Language in exercises is always `"English"` ↔ target language
 - Difficulty levels are capitalized: `"Beginner"`, `"Intermediate"`, `"Advanced"`
 - Database version is tracked in `database_metadata` table with key `"version"`
-- Generation uses `lesson_id` to group exercises from the same generation session
+- `lesson_id` identifies a curriculum lesson (`<lang>-<level>-<topic-slug>-LNN`); one lesson has one exercise of each type
 - Each exercise gets a unique `exercise_name` with timestamp + UUID suffix

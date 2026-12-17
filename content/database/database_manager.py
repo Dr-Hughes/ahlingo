@@ -6,26 +6,29 @@ from datetime import datetime, timedelta
 
 
 class LanguageDB:
-    def __init__(self, db_path: str = "./languageLearningDatabase.db"):
+    def __init__(
+        self,
+        db_path: str = "./languageLearningDatabase.db",
+        verbose: bool = False,
+        check_same_thread: bool = True,
+    ):
         """Initialize the database connection and create tables if they don't exist."""
         self.db_path = Path(db_path)
         # Ensure directory exists
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
-        self.conn = sqlite3.connect(db_path)
+        self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self.conn.row_factory = sqlite3.Row
         self.cursor = self.conn.cursor()
         self.cursor.execute("PRAGMA foreign_keys = ON")
         self._initialize()
         self._update_schema()
 
-        # print the number of rows in the database
-        self.cursor.execute("SELECT COUNT(*) FROM topics")
-        print(f"Number of topics in the database: {self.cursor.fetchone()[0]}")
-
-        # print number of exercises in the database
-        self.cursor.execute("SELECT COUNT(*) FROM exercises_info")
-        print(f"Number of exercises in the database: {self.cursor.fetchone()[0]}")
+        if verbose:
+            self.cursor.execute("SELECT COUNT(*) FROM topics")
+            print(f"Number of topics in the database: {self.cursor.fetchone()[0]}")
+            self.cursor.execute("SELECT COUNT(*) FROM exercises_info")
+            print(f"Number of exercises in the database: {self.cursor.fetchone()[0]}")
 
     def _initialize(self):
         """Create all necessary tables if they don't exist."""
@@ -184,22 +187,113 @@ class LanguageDB:
             self.cursor.execute(query)
         self.conn.commit()
 
-    def _update_schema(self):
-        """Update database schema for validation tracking."""
-        try:
-            # Check if has_been_validated column exists
-            self.cursor.execute("PRAGMA table_info(exercises_info)")
-            columns = [column[1] for column in self.cursor.fetchall()]
+    # Nullable columns added for curriculum-first generation. Only ever ADD
+    # nullable columns here: the mobile app reads these tables with SELECT *,
+    # so existing columns must keep their names and meaning.
+    ADDED_COLUMNS = {
+        # ISO 639-1 / BCP-47 code; nullable so the app stays language-agnostic.
+        "languages": [("code", "TEXT")],
+        "exercises_info": [
+            ("has_been_validated", "BOOLEAN DEFAULT 0"),
+            ("lesson_order", "INTEGER"),
+            ("grammar_note", "TEXT"),
+            ("quality_score", "INTEGER"),
+        ],
+        "conversation_exercises": [("english_translation", "TEXT")],
+        "pair_exercises": [
+            ("language_2_stressed", "TEXT"),
+            ("language_2_transliteration", "TEXT"),
+            ("vocabulary_id", "INTEGER"),
+        ],
+        "fill_in_blank_exercises": [
+            ("explanation", "TEXT"),
+            ("why_wrong_1", "TEXT"),
+            ("why_wrong_2", "TEXT"),
+        ],
+        # Dictionary grounding (generation/utils/dictionary.py): where the
+        # stressed form / gender / plural were checked, e.g.
+        # 'en.wiktionary:2026-12-16:напій'; dict_verified 1 = found and gloss
+        # matches (dictionary values applied), 0 = found but gloss mismatch,
+        # NULL = not found / not checked. ipa from the same entry.
+        "vocabulary": [
+            ("dict_source", "TEXT"),
+            ("dict_verified", "INTEGER"),
+            ("ipa", "TEXT"),
+        ],
+    }
 
-            if "has_been_validated" not in columns:
-                print("Adding has_been_validated column to exercises_info table...")
-                self.cursor.execute(
-                    "ALTER TABLE exercises_info ADD COLUMN has_been_validated BOOLEAN DEFAULT 0"
-                )
-                self.conn.commit()
-                print("Validation tracking column added successfully.")
-        except Exception as e:
-            print(f"Error updating schema: {e}")
+    CURRICULUM_TABLES = [
+        """CREATE TABLE IF NOT EXISTS lessons (
+            lesson_id TEXT PRIMARY KEY,
+            language_id INTEGER NOT NULL,
+            difficulty_id INTEGER NOT NULL,
+            topic_id INTEGER NOT NULL,
+            lesson_order INTEGER NOT NULL,
+            title TEXT,
+            scenario TEXT,
+            grammar_focus TEXT,
+            FOREIGN KEY (language_id) REFERENCES languages (id),
+            FOREIGN KEY (difficulty_id) REFERENCES difficulties (id),
+            FOREIGN KEY (topic_id) REFERENCES topics (id),
+            UNIQUE(language_id, difficulty_id, topic_id, lesson_order)
+        )""",
+        """CREATE TABLE IF NOT EXISTS vocabulary (
+            id INTEGER PRIMARY KEY,
+            language_id INTEGER NOT NULL,
+            difficulty_id INTEGER NOT NULL,
+            topic_id INTEGER NOT NULL,
+            lesson_id TEXT,
+            lemma TEXT NOT NULL,
+            display_form TEXT NOT NULL,
+            english TEXT NOT NULL,
+            part_of_speech TEXT,
+            gender TEXT,
+            plural TEXT,
+            stressed TEXT,
+            transliteration TEXT,
+            case_government TEXT,
+            example_sentence TEXT,
+            example_translation TEXT,
+            quality_score INTEGER,
+            FOREIGN KEY (language_id) REFERENCES languages (id),
+            FOREIGN KEY (difficulty_id) REFERENCES difficulties (id),
+            FOREIGN KEY (topic_id) REFERENCES topics (id),
+            FOREIGN KEY (lesson_id) REFERENCES lessons (lesson_id),
+            UNIQUE(language_id, difficulty_id, topic_id, lemma, part_of_speech)
+        )""",
+        """CREATE TABLE IF NOT EXISTS exercise_vocabulary (
+            exercise_id INTEGER NOT NULL,
+            vocabulary_id INTEGER NOT NULL,
+            PRIMARY KEY (exercise_id, vocabulary_id),
+            FOREIGN KEY (exercise_id) REFERENCES exercises_info (id),
+            FOREIGN KEY (vocabulary_id) REFERENCES vocabulary (id)
+        )""",
+    ]
+
+    INDEXES = [
+        "CREATE INDEX IF NOT EXISTS idx_exercises_info_combo ON exercises_info (language_id, difficulty_id, topic_id, exercise_type)",
+        "CREATE INDEX IF NOT EXISTS idx_exercises_info_lesson ON exercises_info (lesson_id)",
+        "CREATE INDEX IF NOT EXISTS idx_pair_exercises_ex ON pair_exercises (exercise_id)",
+        "CREATE INDEX IF NOT EXISTS idx_conversation_exercises_ex ON conversation_exercises (exercise_id)",
+        "CREATE INDEX IF NOT EXISTS idx_conversation_summaries_ex ON conversation_summaries (exercise_id)",
+        "CREATE INDEX IF NOT EXISTS idx_translation_exercises_ex ON translation_exercises (exercise_id)",
+        "CREATE INDEX IF NOT EXISTS idx_fill_in_blank_exercises_ex ON fill_in_blank_exercises (exercise_id)",
+        "CREATE INDEX IF NOT EXISTS idx_vocabulary_unit ON vocabulary (language_id, difficulty_id, topic_id)",
+    ]
+
+    def _update_schema(self):
+        """Additive, idempotent migrations (nullable columns, new tables, indexes)."""
+        for ddl in self.CURRICULUM_TABLES:  # first, so columns can be added to them
+            self.cursor.execute(ddl)
+        for table, columns in self.ADDED_COLUMNS.items():
+            self.cursor.execute(f"PRAGMA table_info({table})")
+            existing = {row[1] for row in self.cursor.fetchall()}
+            for name, decl in columns:
+                if name not in existing:
+                    self.cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+        for ddl in self.CURRICULUM_TABLES + self.INDEXES:
+            self.cursor.execute(ddl)
+        self.conn.commit()
 
     def set_database_version(self, version: int):
         """Set the database version in the metadata table."""

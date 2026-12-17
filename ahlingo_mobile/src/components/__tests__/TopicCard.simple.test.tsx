@@ -30,7 +30,7 @@ jest.mock('../../contexts/ThemeContext', () => ({
 
 // Mock ProgressRing component
 jest.mock('../../components/ProgressRing', () => {
-  return function MockProgressRing(props: any) {
+  return function MockProgressRing(_props: any) {
     return null; // Return null for simplified testing
   };
 });

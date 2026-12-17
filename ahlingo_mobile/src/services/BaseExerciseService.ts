@@ -10,6 +10,7 @@ import {
   SmartRandomizer,
   DEFAULT_RANDOMIZATION_CONFIG,
 } from '../utils/smartRandomization';
+import { logger } from '../utils/logger';
 
 /**
  * Base exercise service - provides common functionality for all exercise types
@@ -183,7 +184,7 @@ export const getExerciseData = async (
     // Fallback logic for missing tables (as in original code)
     if (exerciseType === 'conversation') {
       try {
-        console.log(
+        logger.log(
           'conversation_exercises table not found, trying chat_details...'
         );
         const fallbackResults = await executeSqlSingle(
@@ -199,7 +200,7 @@ export const getExerciseData = async (
 
     if (exerciseType === 'translation') {
       try {
-        console.log(
+        logger.log(
           'translation_exercises table not found, trying pair_exercises as fallback...'
         );
         const fallbackResults = await executeSqlSingle(
@@ -228,7 +229,7 @@ export const recordExerciseAttempt = async (
   try {
     await executeSqlSingle(
       SQL_QUERIES.RECORD_EXERCISE_ATTEMPT,
-      [userId, exerciseId, isCorrect ? 1 : 0],
+      [userId, exerciseId, exerciseId, isCorrect ? 1 : 0],
       TIMEOUTS.QUERY_MEDIUM
     );
   } catch (error) {

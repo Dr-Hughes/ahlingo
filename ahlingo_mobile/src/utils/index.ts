@@ -3,3 +3,4 @@ export * from './constants';
 export * from './textUtils';
 export * from './databaseUtils';
 export * from './navigationUtils';
+export * from './arrayUtils';

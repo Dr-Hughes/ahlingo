@@ -6,5 +6,6 @@ export { default as MessageBubble } from './MessageBubble';
 export { default as ConversationView } from './ConversationView';
 export { default as WordButton } from './WordButton';
 export { default as AnswerBox } from './AnswerBox';
+export { default as ShuffleProgressBar } from './ShuffleProgressBar';
 export type { DropdownItem } from './Dropdown';
 export type { PairButtonProps } from './PairButton';

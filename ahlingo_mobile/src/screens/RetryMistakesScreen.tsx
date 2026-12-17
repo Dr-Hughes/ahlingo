@@ -9,12 +9,14 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../types';
+import { RootStackParamList, ExerciseInfo } from '../types';
 import {
   getUserFailedExercises,
-  getUserContext,
-} from '../services/RefactoredDatabaseService';
+  type FailedExercise,
+} from '../services/StatsService';
+import { getUserContext } from '../services/UserService';
 import { useTheme } from '../contexts/ThemeContext';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 
 type RetryMistakesScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -23,17 +25,6 @@ type RetryMistakesScreenNavigationProp = NativeStackNavigationProp<
 
 interface Props {
   navigation: RetryMistakesScreenNavigationProp;
-}
-
-interface FailedExercise {
-  exercise_id: number;
-  exercise_name: string;
-  exercise_type: string;
-  topic: string;
-  topic_id: number;
-  difficulty_level: string;
-  language: string;
-  last_failed_date: string;
 }
 
 const RetryMistakesScreen: React.FC<Props> = ({ navigation }) => {
@@ -69,24 +60,41 @@ const RetryMistakesScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const handleRetryExercise = (exercise: FailedExercise) => {
+    // Build the specific exercise info so the destination screen loads
+    // this exact failed exercise instead of a random one from the topic.
+    const exerciseInfo: ExerciseInfo = {
+      id: exercise.exercise_id,
+      exercise_name: exercise.exercise_name,
+      topic_id: exercise.topic_id,
+      difficulty_id: exercise.difficulty_id,
+      language_id: exercise.language_id,
+      exercise_type: exercise.exercise_type as ExerciseInfo['exercise_type'],
+    };
+
     // Navigate to the appropriate exercise screen based on type
     switch (exercise.exercise_type) {
       case 'pairs':
-        navigation.navigate('PairsGame', { topicId: exercise.topic_id });
+        navigation.navigate('PairsGame', {
+          topicId: exercise.topic_id,
+          exerciseInfo,
+        });
         break;
       case 'conversation':
         navigation.navigate('ConversationExercises', {
           topicId: exercise.topic_id,
+          exerciseInfo,
         });
         break;
       case 'translation':
         navigation.navigate('TranslationExercises', {
           topicId: exercise.topic_id,
+          exerciseInfo,
         });
         break;
       case 'fill_in_blank':
         navigation.navigate('FillInTheBlank', {
           topicId: exercise.topic_id,
+          exerciseInfo,
         });
         break;
       default:
@@ -106,15 +114,15 @@ const RetryMistakesScreen: React.FC<Props> = ({ navigation }) => {
   const getExerciseIcon = (exerciseType: string) => {
     switch (exerciseType) {
       case 'pairs':
-        return '🎯';
+        return 'track-changes';
       case 'conversation':
-        return '💬';
+        return 'chat';
       case 'translation':
-        return '📝';
+        return 'translate';
       case 'fill_in_blank':
-        return '✏️';
+        return 'edit';
       default:
-        return '❓';
+        return 'help-outline';
     }
   };
 
@@ -176,19 +184,28 @@ const RetryMistakesScreen: React.FC<Props> = ({ navigation }) => {
             {Object.entries(groupedExercises).map(([topicName, exercises]) => (
               <View key={topicName} style={styles.topicSection}>
                 <Text style={styles.topicTitle}>{topicName}</Text>
-                {exercises.map((exercise, index) => (
+                {exercises.map(exercise => (
                   <TouchableOpacity
                     key={exercise.exercise_id}
                     style={styles.exerciseCard}
                     onPress={() => handleRetryExercise(exercise)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Retry ${getExerciseTypeName(
+                      exercise.exercise_type
+                    )}: ${exercise.exercise_name}, ${exercise.language} ${
+                      exercise.difficulty_level
+                    }`}
                   >
                     <View style={styles.exerciseContent}>
                       <View style={styles.exerciseHeader}>
                         <View style={styles.exerciseInfo}>
-                          <Text style={styles.exerciseIcon}>
-                            {getExerciseIcon(exercise.exercise_type)}
-                          </Text>
+                          <Icon
+                            name={getExerciseIcon(exercise.exercise_type)}
+                            size={32}
+                            color={theme.colors.primary}
+                            style={styles.exerciseIcon}
+                          />
                           <View style={styles.exerciseDetails}>
                             <Text style={styles.exerciseType}>
                               {getExerciseTypeName(exercise.exercise_type)}
