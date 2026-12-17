@@ -9,7 +9,7 @@ All scripts are designed to be run from the project root directory:
 ```bash
 # From /home/user/ahlingo/
 python scripts/generate_content.py
-python scripts/generate_audio.py
+uv run --extra audio python -I content/generate_audio.py --db <db>
 python scripts/validate_content.py
 ```
 
@@ -40,34 +40,9 @@ python scripts/generate_content.py --language Spanish --difficulty Intermediate 
 
 ---
 
-### generate_audio.py
+### Pronunciation audio
 
-Generates pronunciation audio for all exercises using Text-to-Speech.
-
-**Usage:**
-```bash
-# Generate audio for all exercises
-python scripts/generate_audio.py
-
-# Store only in database (no files)
-python scripts/generate_audio.py --db_only
-
-# Use custom voice
-python scripts/generate_audio.py --speaker "Thomas"
-
-# Custom database path
-python scripts/generate_audio.py --db_path ./my_database.db
-```
-
-**Features:**
-- Supports 18+ languages via XTTS-v2
-- Special support for Ukrainian with native TTS
-- Stores audio as BLOBs in the database
-- Optional file-based storage for backward compatibility
-
-**Output:**
-- Audio stored in `database/languageLearningDatabase.db` (pronunciation_audio table)
-- Optional: WAV files in `audio_database/` directory
+Moved to `content/generate_audio.py` (per-unit audio packs for the app; Kokoro for French, Piper for Ukrainian). See the Audio Generation section of `AGENTS.md`. The old XTTS-v2 script is gone.
 
 ---
 
@@ -120,7 +95,6 @@ bash scripts/generate_android_icons.sh source_image.png
 ahlingo/
 ├── scripts/                          # Entry point scripts (you are here)
 │   ├── generate_content.py          # Main content generation
-│   ├── generate_audio.py            # Audio generation
 │   ├── validate_content.py          # Content validation
 │   └── README.md                    # This file
 │

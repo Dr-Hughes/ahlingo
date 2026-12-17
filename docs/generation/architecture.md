@@ -359,7 +359,7 @@ content/
 │   ├── core/
 │   │   ├── llm_client.py           # OpenAI-compatible client (tool-calling structured output)
 │   │   ├── exercise_generator.py   # LLM generation, one Pydantic model per exercise
-│   │   └── audio_generator.py      # TTS audio generation
+│   │   └── audio_packs.py          # Pronunciation-audio packs (content/generate_audio.py)
 │   ├── models/
 │   │   ├── models.py               # Pydantic exercise models
 │   │   └── validation_models.py    # Pydantic validation models

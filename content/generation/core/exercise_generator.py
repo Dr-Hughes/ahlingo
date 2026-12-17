@@ -1,316 +1,270 @@
 # -*- coding: utf-8 -*-
 """
-Exercise generation via LLM tool-calling.
+Batched, curriculum-first exercise generation.
 
-Each exercise type is generated as ONE object matching a Pydantic model,
-requested directly through `LLMClient.generate` (see llm_client.py). There is
-no client-side JSON extraction or schema-in-prompt text: the model's schema
-*is* the tool's parameters, and the API guarantees (or the self-repair loop
-enforces) that the response matches it.
+Per (language, level, topic) "unit":
 
-Note on "one object per call": conversations and translations used to ask the
-model for a batch (2-4 conversations / 5-8 sentences) and then discard all but
-the first, since only one exercise is inserted per call. That wasted most of
-each generation. Both now request exactly the single exercise that's actually
-used. Word pairs remain a batch, since a pairs *exercise* legitimately bundles
-5-7 pairs together.
+1. ``generate_spine`` -- one call (or a few, for large units) producing the
+   unit's curriculum: N lessons, each with a title, situation, grammar focus
+   and its vocabulary (lemma, article/gender, plural, Ukrainian stress +
+   transliteration + case government, gloss, example sentence).
+2. ``generate_exercises`` -- per exercise type, one call producing the
+   exercises for a batch of lessons, all grounded in the spine.
+3. ``repair_items`` -- regenerate only the rejected items, feeding the
+   rejection reasons back to the model.
+
+Pairs exercises are not generated separately: a lesson's pairs exercise is its
+(validated) vocabulary list.
+
+If a batch call fails to produce valid output it is retried by
+``generate_with_fallback`` at half the batch size, down to single lessons.
 """
 
-import json
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
-from generation.core.llm_client import LLMClient
-from generation.models.models import (
-    ConversationExercise,
-    FillInBlankExercise,
-    create_pair_list_model,
-    create_translation_pair_model,
-)
-from generation.utils.assistants import (
-    default_conversation_assistants,
-    default_fill_in_blank_assistants,
-    default_pairs_assistants,
-    default_translation_assistants,
+from generation.core import prompts
+from generation.core.llm_client import CallRecord, LLMClient
+from generation.models.curriculum_models import (
+    all_types_batch_model,
+    exercise_batch_model,
+    spine_model,
+    vocab_batch_model,
 )
 
-EXERCISE_TEMPERATURES = {
-    "conversations": 0.8,
-    "pairs": 0.68,
-    "translations": 0.72,
-    "fill_in_blank": 0.75,
+Record = Callable[[CallRecord], None]
+
+# Output-token budget per item (generous: ~2-3x the observed mean), so a
+# degenerate generation (e.g. whitespace loops under constrained decoding)
+# is cut off early instead of running to the server's max_tokens.
+TOKENS_PER_ITEM = {
+    "vocabulary": 350,        # one vocabulary item (repair)
+    "lesson": 2200,           # one spine lesson incl. 6 vocabulary items (+350 per extra item)
+    "conversations": 1600,
+    "translations": 450,
+    "fill_in_blank": 900,
 }
+THINKING_BUDGET = 12000
 
 
-def parse_assistant_examples(assistant_content: str) -> List[Dict]:
-    """Parse the bundled example content (a JSON array) for an exercise type."""
-    try:
-        return json.loads(assistant_content)
-    except json.JSONDecodeError as e:
-        logging.warning(f"Failed to parse assistant examples: {e}")
-        return []
+def token_budget(kind: str, n: int, thinking: bool, cap: Optional[int] = None) -> int:
+    budget = 800 + TOKENS_PER_ITEM[kind] * n + (THINKING_BUDGET if thinking else 0)
+    return min(budget, cap) if cap else budget
 
 
-def format_examples_for_prompt(examples: List[Dict], max_examples: int = 2) -> str:
-    """Format examples for inclusion in the prompt as a JSON array."""
-    if not examples:
-        return ""
-    return json.dumps(examples[:max_examples], ensure_ascii=False, indent=2)
-
-
-def _build_examples_block(
-    existing_examples: Optional[List[Dict]],
-    existing_shape_fn,
-    default_assistants: Dict,
+def _context_prefix(
     language: str,
-    noun: str,
+    level: str,
+    topic: str,
+    spine: Optional[Sequence[Dict]] = None,
+    existing: Optional[Sequence[str]] = None,
+    existing_label: str = "",
+    dedupe_limit: Optional[int] = None,
 ) -> str:
-    """Build the shared 'reference examples / generate something new' prompt block.
-
-    Args:
-        existing_examples: Raw exercise rows fetched from the database, if any.
-        existing_shape_fn: Reshapes one DB row into the example dict format.
-        default_assistants: Per-language bundled example content.
-        language: Target language.
-        noun: What we're asking for, e.g. "conversation", "word pairs".
-    """
-    all_examples = []
-
-    if existing_examples:
-        all_examples.extend(existing_shape_fn(ex) for ex in existing_examples)
-
-    if language in default_assistants:
-        default_examples = parse_assistant_examples(
-            default_assistants[language]["content"]
-        )
-        for ex in default_examples[:1]:
-            if ex not in all_examples:
-                all_examples.append(ex)
-
-    if not all_examples:
-        return ""
-
-    diversity_note = ""
-    if existing_examples:
-        diversity_note = (
-            "\n\nIMPORTANT: The examples above show exercises that ALREADY EXIST in "
-            "the database. Generate something DIFFERENT from these examples. Vary "
-            "vocabulary and structure. Avoid repeating similar content."
-        )
-
-    formatted = format_examples_for_prompt(all_examples)
-    return (
-        f"\n\nReference examples:\n{formatted}{diversity_note}"
-        f"\n\nNow generate a NEW {noun}."
-    )
+    """Shared, cache-friendly prefix: level -> topic -> spine -> dedupe list."""
+    text = prompts.level_block(language, level) + prompts.topic_block(topic)
+    if spine:
+        text += prompts.render_spine(spine, language)
+    if existing:
+        text += prompts.render_existing(existing_label, existing, dedupe_limit)
+    return text
 
 
-def generate_conversation(
-    client: LLMClient,
-    language: str,
-    level: str,
-    topic: str,
-    existing_examples: Optional[List[Dict]] = None,
-) -> Optional[ConversationExercise]:
-    """Generate a single conversation exercise."""
-    system_prompt = f"""You are a {language} language learning tool. Generate one {level} level {language} conversation about "{topic}".
-
-Requirements:
-- 2-5 dialogue turns between speakers
-- Natural, realistic dialogue for {level} learners
-- Each turn should add new information or move the conversation forward
-- A clear conversation summary in English
-- Speakers with appropriate {language} names
-
-Avoid repetitive patterns. Focus on a practical situation related to {topic}."""
-
-    def _shape(ex):
-        conversations = ex.get("conversations", "")
-        if isinstance(conversations, str):
-            try:
-                conversations = json.loads(conversations)
-            except json.JSONDecodeError:
-                conversations = []
-        return {"conversation": conversations, "summary": ex.get("summary", "")}
-
-    examples_block = _build_examples_block(
-        existing_examples,
-        _shape,
-        default_conversation_assistants,
-        language,
-        "conversation",
-    )
-    user_prompt = f"Generate a {level} level conversation in {language} about: {topic}{examples_block}"
-
-    return client.generate(
-        ConversationExercise,
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        temperature=EXERCISE_TEMPERATURES["conversations"],
-    )
-
-
-def generate_pairs(
-    client: LLMClient,
-    language: str,
-    level: str,
-    topic: str,
-    existing_examples: Optional[List[Dict]] = None,
-) -> Optional[List[Any]]:
-    """Generate a batch of 5-7 word pairs. Returns the list of pair model instances."""
-    system_prompt = f"""You are a {language} language learning tool. Generate vocabulary pairs for "{topic}".
-
-Create 5-7 word pairs at {level} level:
-- English word or phrase paired with {language} translation
-- Mix of nouns, verbs, adjectives, and adverbs
-- Common, practical vocabulary related to {topic}
-- Each pair must be unique within this set
-- Cover different aspects of {topic}"""
-
-    def _shape(ex):
-        pairs = ex.get("pairs", "")
-        if isinstance(pairs, str):
-            try:
-                pairs = json.loads(pairs)
-            except json.JSONDecodeError:
-                pairs = []
-        return {"pairs": pairs}
-
-    examples_block = _build_examples_block(
-        existing_examples,
-        _shape,
-        default_pairs_assistants,
-        language,
-        "set of word pairs",
-    )
-    user_prompt = (
-        f"Generate 5-7 word pairs in {language} for topic: {topic}{examples_block}"
-    )
-
-    PairListModel = create_pair_list_model(language)
+def _call(client: LLMClient, schema, user_prompt: str, thinking: bool, on_record: Optional[Record], max_tokens: Optional[int] = None, temperature: Optional[float] = None):
+    rec = CallRecord(schema.__name__, thinking)
     result = client.generate(
-        PairListModel,
-        system_prompt=system_prompt,
+        schema,
+        system_prompt=prompts.SYSTEM_PROMPT,
         user_prompt=user_prompt,
-        temperature=EXERCISE_TEMPERATURES["pairs"],
+        thinking=thinking,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        record=rec,
     )
-    return result.exercises if result else None
+    if on_record:
+        on_record(rec)
+    return result
 
 
-def generate_translation(
+def generate_spine(
     client: LLMClient,
     language: str,
     level: str,
     topic: str,
-    existing_examples: Optional[List[Dict]] = None,
-) -> Optional[Any]:
-    """Generate a single English/target-language sentence pair."""
-    system_prompt = f"""You are a {language} language learning tool. Generate one sentence translation for "{topic}".
-
-Requirements:
-- A full English sentence with an accurate {language} translation
-- A statement, question, or command appropriate for {level} learners
-- Demonstrates a grammar pattern appropriate for {level} learners
-- Natural, idiomatic translation that sounds native
-- Practical and directly related to {topic}"""
-
-    def _shape(ex):
-        return {
-            "language_1_content": ex.get("language_1_content", ""),
-            "language_2_content": ex.get("language_2_content", ""),
-        }
-
-    examples_block = _build_examples_block(
-        existing_examples,
-        _shape,
-        default_translation_assistants,
-        language,
-        "sentence translation",
+    lesson_numbers: Sequence[int],
+    total_lessons: int,
+    vocab_per_lesson: int,
+    *,
+    previous_lessons: Sequence[Dict] = (),
+    existing_vocab: Sequence[str] = (),
+    thinking: bool = False,
+    dedupe_limit: Optional[int] = None,
+    on_record: Optional[Record] = None,
+    temperature: Optional[float] = None,
+) -> Optional[List[Dict]]:
+    """Generate lessons ``lesson_numbers`` of a unit's curriculum."""
+    schema = spine_model(language, len(lesson_numbers), vocab_per_lesson)
+    prompt = _context_prefix(
+        language, level, topic, previous_lessons or None, existing_vocab,
+        "vocabulary", dedupe_limit,
     )
-    user_prompt = f"Generate one {level} level sentence translation in {language} for topic: {topic}{examples_block}"
+    if previous_lessons:
+        prompt += "\n(The lessons above are already written; continue the sequence.)\n"
+    prompt += prompts.spine_task_block(lesson_numbers, vocab_per_lesson, total_lessons)
+    budget = token_budget("lesson", len(lesson_numbers), thinking, client.settings.max_tokens)
+    budget = min(budget + TOKENS_PER_ITEM["vocabulary"] * max(0, vocab_per_lesson - 6) * len(lesson_numbers),
+                 client.settings.max_tokens or 10**9)
+    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget, temperature=temperature)
+    if result is None:
+        return None
+    lessons = [l.model_dump() for l in result.lessons]
+    for lesson, n in zip(lessons, lesson_numbers):
+        lesson["lesson_number"] = n
+    return lessons
 
-    TranslationPairModel = create_translation_pair_model(language)
-    return client.generate(
-        TranslationPairModel,
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        temperature=EXERCISE_TEMPERATURES["translations"],
-    )
 
-
-def generate_fill_in_blank(
+def generate_lesson_vocab(
     client: LLMClient,
     language: str,
     level: str,
     topic: str,
-    existing_examples: Optional[List[Dict]] = None,
-) -> Optional[FillInBlankExercise]:
-    """Generate a single fill-in-blank exercise."""
-    system_prompt = f"""You are a {language} language learning tool. Generate 1 fill-in-blank exercise about "{topic}" at {level} level.
-
-Requirements:
-- A {language} sentence with exactly one blank (_)
-- Choose a content word (noun, verb, adjective, adverb) for the blank - avoid articles, prepositions, or obvious words
-- One correct answer and two clearly incorrect alternatives
-- CRITICAL: correct_answer, incorrect_1, and incorrect_2 must each be AT MOST 3 WORDS, and all three must be different from each other
-- Incorrect options must be the same part of speech but obviously wrong in context
-- An accurate, COMPLETE English translation of the sentence (with the blank filled in, no underscores)
-- blank_position is the 0-indexed word position of the blank
-
-Quality standards:
-- Sentence should be 4-15 words long and natural for {level} learners
-- Focus on practical, everyday situations related to {topic}
-- Prefer single-word answers; avoid long verb phrases"""
-
-    def _shape(ex):
-        return {
-            "sentence": ex.get("sentence", ""),
-            "correct_answer": ex.get("correct_answer", ""),
-            "incorrect_1": ex.get("incorrect_1", ""),
-            "incorrect_2": ex.get("incorrect_2", ""),
-            "blank_position": ex.get("blank_position", 0),
-            "translation": ex.get("translation", ""),
-        }
-
-    examples_block = _build_examples_block(
-        existing_examples,
-        _shape,
-        default_fill_in_blank_assistants,
-        language,
-        "fill-in-blank exercise",
-    )
-    user_prompt = f"Generate one {level} level fill-in-blank exercise in {language} for topic: {topic}{examples_block}"
-
-    return client.generate(
-        FillInBlankExercise,
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        temperature=EXERCISE_TEMPERATURES["fill_in_blank"],
-    )
+    spine: Sequence[Dict],
+    lesson: Dict,
+    n: int,
+    have: Sequence[Dict] = (),
+    *,
+    existing_vocab: Sequence[str] = (),
+    thinking: bool = False,
+    dedupe_limit: Optional[int] = None,
+    on_record: Optional[Record] = None,
+    temperature: Optional[float] = None,
+) -> Optional[List[Dict]]:
+    """``n`` new vocabulary items for one existing lesson (top-up / fresh replacement)."""
+    schema = vocab_batch_model(language, n)
+    prompt = _context_prefix(language, level, topic, spine, existing_vocab, "vocabulary", dedupe_limit)
+    prompt += prompts.vocab_topup_block(lesson, n, have)
+    budget = token_budget("vocabulary", n, thinking, client.settings.max_tokens)
+    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget, temperature=temperature)
+    if result is None:
+        return None
+    items = [i.model_dump() for i in result.items]
+    for item in items:
+        item["lesson_number"] = lesson["lesson_number"]
+    return items
 
 
-GENERATORS = {
-    "conversations": generate_conversation,
-    "pairs": generate_pairs,
-    "translations": generate_translation,
-    "fill_in_blank": generate_fill_in_blank,
-}
-
-
-def generate_exercise(
+def generate_exercises(
     client: LLMClient,
     exercise_type: str,
     language: str,
     level: str,
     topic: str,
-    existing_examples: Optional[List[Dict]] = None,
-):
-    """Dispatch to the generator for `exercise_type`.
+    spine: Sequence[Dict],
+    lessons: Sequence[Dict],
+    *,
+    existing: Sequence[str] = (),
+    thinking: bool = False,
+    dedupe_limit: Optional[int] = None,
+    on_record: Optional[Record] = None,
+    temperature: Optional[float] = None,
+) -> Optional[List[Dict]]:
+    """One call -> one exercise of ``exercise_type`` per lesson in ``lessons``."""
+    schema = exercise_batch_model(exercise_type, len(lessons))
+    prompt = _context_prefix(
+        language, level, topic, spine, existing, exercise_type.replace("_", " "), dedupe_limit
+    )
+    prompt += prompts.lessons_task_block(exercise_type, lessons)
+    budget = token_budget(exercise_type, len(lessons), thinking, client.settings.max_tokens)
+    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget, temperature=temperature)
+    if result is None:
+        return None
+    items = [i.model_dump() for i in result.items]
+    for item, lesson in zip(items, lessons):
+        item["lesson_number"] = lesson["lesson_number"]
+    return items
 
-    Returns the generated Pydantic model instance (or, for "pairs", a list of
-    pair model instances), or None if generation/validation failed.
+
+def generate_all_types(
+    client: LLMClient,
+    language: str,
+    level: str,
+    topic: str,
+    spine: Sequence[Dict],
+    lessons: Sequence[Dict],
+    *,
+    existing: Sequence[str] = (),
+    thinking: bool = False,
+    dedupe_limit: Optional[int] = None,
+    on_record: Optional[Record] = None,
+) -> Optional[Dict[str, List[Dict]]]:
+    """One call -> conversations + translations + fill-in-blanks for all ``lessons``."""
+    schema = all_types_batch_model(len(lessons))
+    prompt = _context_prefix(language, level, topic, spine, existing, "all types", dedupe_limit)
+    prompt += prompts.all_types_task_block(lessons)
+    per = sum(TOKENS_PER_ITEM[k] for k in ("conversations", "translations", "fill_in_blank"))
+    budget = min(800 + per * len(lessons) + (THINKING_BUDGET if thinking else 0), client.settings.max_tokens)
+    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget)
+    if result is None:
+        return None
+    out = {}
+    for key in ("conversations", "translations", "fill_in_blank"):
+        items = [i.model_dump() for i in getattr(result, key)]
+        for item, lesson in zip(items, lessons):
+            item["lesson_number"] = lesson["lesson_number"]
+        out[key] = items
+    return out
+
+
+def repair_items(
+    client: LLMClient,
+    exercise_type: str,
+    language: str,
+    level: str,
+    topic: str,
+    spine: Sequence[Dict],
+    failed: Sequence[Dict],
+    *,
+    existing: Sequence[str] = (),
+    thinking: bool = False,
+    dedupe_limit: Optional[int] = None,
+    on_record: Optional[Record] = None,
+) -> Optional[List[Dict]]:
+    """Regenerate rejected items with their issues as feedback.
+
+    ``failed``: [{"item": dict, "issues": [str], "lesson_number": int}]. Returns
+    replacement items in the same order (lesson_number preserved).
     """
-    generator = GENERATORS.get(exercise_type)
-    if not generator:
-        raise ValueError(f"Unknown exercise type: {exercise_type}")
-    return generator(client, language, level, topic, existing_examples)
+    if exercise_type == "vocabulary":
+        schema = vocab_batch_model(language, len(failed))
+        label = "vocabulary"
+    else:
+        schema = exercise_batch_model(exercise_type, len(failed))
+        label = exercise_type.replace("_", " ")
+    prompt = _context_prefix(language, level, topic, spine, existing, label, dedupe_limit)
+    prompt += prompts.repair_block(exercise_type, failed)
+    budget = token_budget(exercise_type, len(failed), thinking, client.settings.max_tokens)
+    result = _call(client, schema, prompt, thinking, on_record, max_tokens=budget)
+    if result is None:
+        return None
+    items = [i.model_dump() for i in result.items]
+    for item, f in zip(items, failed):
+        item["lesson_number"] = f["lesson_number"]
+    return items
+
+
+def generate_with_fallback(fn: Callable[[Sequence], Optional[List]], units: Sequence, min_size: int = 1) -> List:
+    """Call ``fn(units)``; if it fails, retry on halves (down to ``min_size``).
+
+    Returns a flat list of results for the units that could be generated.
+    """
+    result = fn(units)
+    if result is not None:
+        return list(result)
+    if len(units) <= min_size:
+        logging.warning("Generation failed for a batch of %d; giving up on it", len(units))
+        return []
+    mid = len(units) // 2
+    logging.info("Batch of %d failed; retrying as %d + %d", len(units), mid, len(units) - mid)
+    return generate_with_fallback(fn, units[:mid], min_size) + generate_with_fallback(
+        fn, units[mid:], min_size
+    )

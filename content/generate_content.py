@@ -1,1097 +1,404 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Consolidated content generation system with integrated validation.
+Curriculum-first content generation with deterministic checks, batched
+validation and repair-with-feedback.
 
-This script:
-1. Loads configuration from database_generation.json
-2. Generates exercises using LLM
-3. Validates each exercise immediately after generation
-4. Only inserts validated exercises into database
-5. Tracks failures for retry
-6. Supports filtering and incremental database updates
+For every (language, level, topic) unit:
+  1. one call designs the unit's curriculum spine: N lessons, each with a
+     situation, a grammar focus and its vocabulary (pairs exercises are the
+     validated vocabulary of each lesson);
+  2. per exercise type, one call writes the exercises for a batch of lessons;
+  3. each item passes deterministic checks -> similarity check -> batched LLM
+     validation; only rejected items are regenerated, with the issues fed back;
+  4. accepted items are written in one transaction per batch.
 
-Usage:
-    python content/generate_content.py --db-path database/languageLearningDatabase.db
-    python content/generate_content.py --languages French --levels beginner
-    python content/generate_content.py --add-language Portuguese
-    python content/generate_content.py --retry-failures failures_2025.json
+Units run concurrently in a small worker pool; one SQLite connection (WAL)
+serialises the writes. Re-running the same command resumes: lessons that
+already have an exercise of a given type are skipped.
+
+Usage (from the repo root):
+    python content/generate_content.py --db-path database/languageLearningDatabase_v2.db \\
+        --languages French,Ukrainian
+    python content/generate_content.py --languages French --levels beginner \\
+        --topics "Food, drinks, and restaurants" --lessons 2 --dry-run
+    python content/generate_content.py --retry-failures logs/generation/run_X.json
 """
 
-import os
-
-os.environ["KIVY_NO_CONSOLELOG"] = "1"
-
-import json
 import argparse
+import json
+import logging
+import shutil
 import sys
-from pathlib import Path
+import tempfile
+import threading
+import time
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-import uuid
-from typing import Dict, List, Any, Optional, Tuple
-from tqdm import tqdm
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-# Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent))
 
-from database.database_manager import LanguageDB
-from generation.core import exercise_generator
-from generation.core.llm_client import LLMClient
-from generation.models.validation_models import (
-    FillInBlankValidation,
-    get_validation_schema,
+from tqdm import tqdm
+
+from database.content_store import ContentStore
+from generation.core.llm_client import (
+    LLMClient,
+    LLMConfigError,
+    load_llm_settings,
+    settings_as_dict,
 )
-from generation.utils.exercise_converters import get_converter
+from generation.core.pipeline import (
+    EXERCISE_TYPES,
+    PipelineSettings,
+    Stats,
+    UnitPipeline,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = REPO_ROOT / "content/generation/config/database_generation.json"
+DEFAULT_DB = REPO_ROOT / "database/languageLearningDatabase.db"
 
 
-def _convert_to_dict(obj):
-    """Convert Pydantic models or other objects to dict for JSON serialization.
+def _split(value: Optional[str]) -> Optional[List[str]]:
+    if not value:
+        return None
+    return [v.strip() for v in value.split(",") if v.strip()]
 
-    Recursively handles nested structures.
-    """
-    if hasattr(obj, "model_dump"):
-        return obj.model_dump()
-    elif hasattr(obj, "dict"):
-        return obj.dict()
-    elif isinstance(obj, dict):
-        # Recursively convert nested dicts
-        return {key: _convert_to_dict(value) for key, value in obj.items()}
-    elif isinstance(obj, list):
-        # Recursively convert lists
-        return [_convert_to_dict(item) for item in obj]
-    elif isinstance(obj, (str, int, float, bool, type(None))):
-        return obj
-    else:
-        # Fallback: convert to string
-        return str(obj)
+
+def _split_topics(value: Optional[str], known: List[str]) -> Optional[List[str]]:
+    """Topics contain commas ("Food, drinks, and restaurants"): prefer known names, use ';' or '|' to separate."""
+    if not value:
+        return None
+    for sep in (";", "|"):
+        if sep in value:
+            return [v.strip() for v in value.split(sep) if v.strip()]
+    if value.strip() in known:
+        return [value.strip()]
+    found, rest = [], value
+    for topic in sorted(known, key=len, reverse=True):
+        if topic in rest:
+            found.append(topic)
+            rest = rest.replace(topic, "")
+    leftovers = [v.strip() for v in rest.split(",") if v.strip()]
+    return found + leftovers
+
+
+def load_config(path: str) -> Dict[str, Any]:
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"Configuration file not found: {p.resolve()}")
+    with open(p) as f:
+        config = json.load(f)
+    for key in ("languages", "levels", "topics", "exercise_types"):
+        if key not in config:
+            raise ValueError(f"Missing required field in config: {key}")
+    if "llm" not in config and "llm_servers" not in config:
+        raise ValueError("Missing 'llm' section in config")
+    return config
 
 
 class ContentGenerator:
-    """Main class for content generation with integrated validation."""
+    """Runs UnitPipelines over all requested units with a worker pool."""
 
     def __init__(
         self,
-        config_path: str,
+        config: Dict[str, Any],
         db_path: str,
-        generation_model: Optional[str] = None,
-        validation_model: Optional[str] = None,
-        debug: bool = False,
-        no_think: bool = False,
+        gen_client: LLMClient,
+        val_client: LLMClient,
+        settings: PipelineSettings,
+        concurrency: int = 2,
         dry_run: bool = False,
+        failures_dir: str = "logs/generation",
     ):
-        """Initialize the content generator.
-
-        Args:
-            config_path: Path to database_generation.json
-            db_path: Path to SQLite database
-            generation_model: Override generation model
-            validation_model: Override validation model
-            debug: Enable debug mode
-            no_think: Prepend /no_think to prompts
-            dry_run: Don't insert to database
-        """
-        self.config = self._load_config(config_path)
-        self.db_path = db_path
-        self.debug = debug
-        self.no_think = no_think
+        self.config = config
+        self.settings = settings
+        self.gen_client = gen_client
+        self.val_client = val_client
+        self.concurrency = max(1, concurrency)
         self.dry_run = dry_run
+        self.failures_dir = Path(failures_dir)
+        self.stats = Stats()
+        self.failures: List[Dict] = []
+        self._lock = threading.Lock()
+        self._tmpdir = None
+        if dry_run:
+            # Never touch the real DB in a dry run: work on a throwaway copy.
+            self._tmpdir = tempfile.mkdtemp(prefix="ahlingo_dry_run_")
+            tmp = Path(self._tmpdir) / "dry_run.db"
+            if Path(db_path).exists():
+                shutil.copy(db_path, tmp)
+            print(f"[dry run] working on a temporary copy: {tmp}")
+            db_path = str(tmp)
+        self.db_path = db_path
+        self.store = ContentStore(db_path)
+        self._t0 = time.time()
+        self.report_path = self.failures_dir / f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
 
-        # Override models if specified
-        if generation_model:
-            self.config["llm_servers"]["generation"]["model"] = generation_model
-        if validation_model:
-            self.config["llm_servers"]["validation"]["model"] = validation_model
-        elif self.config["llm_servers"]["validation"]["model"] == "auto":
-            # Use generation model for validation if not specified
-            self.config["llm_servers"]["validation"]["model"] = self.config[
-                "llm_servers"
-            ]["generation"]["model"]
-
-        # Set up models
-        self.generation_model = None
-        self.validation_model = None
-        self._cached_validation_model_name = None
-
-        # Failure tracking
-        self.failures = []
-        self.stats = {
-            "total_attempted": 0,
-            "total_generated": 0,
-            "total_validated": 0,
-            "total_inserted": 0,
-            "validation_failures": 0,
-            "generation_failures": 0,
-        }
-
-    def _load_config(self, config_path: str) -> Dict:
-        """Load configuration from JSON file."""
-        config_file = Path(config_path)
-        if not config_file.exists():
-            raise FileNotFoundError(
-                f"Configuration file not found: {config_path}\n"
-                f"Expected location: {config_file.absolute()}"
-            )
-
-        with open(config_file, "r") as f:
-            config = json.load(f)
-
-        # Validate required fields
-        required_fields = [
-            "llm_servers",
-            "languages",
-            "levels",
-            "topics",
-            "exercise_types",
+    def units(self, languages=None, levels=None, topics=None) -> List[Dict[str, str]]:
+        return [
+            {"language": lang, "level": lvl, "topic": t}
+            for lang in (languages or self.config["languages"])
+            for lvl in (levels or self.config["levels"])
+            for t in (topics or self.config["topics"])
         ]
-        for field in required_fields:
-            if field not in config:
-                raise ValueError(f"Missing required field in config: {field}")
 
-        return config
-
-    def setup_models(self):
-        """Set up generation and validation LLM clients."""
-        print("Setting up LLM models...")
-
-        gen_config = self.config["llm_servers"]["generation"]
-        self.generation_model = LLMClient(
-            base_url=gen_config["url"],
-            api_key=gen_config["api_key"],
-            model=gen_config["model"],
-            debug=self.debug,
-            no_think=self.no_think,
+    def _run_unit(self, unit: Dict, exercise_types: List[str], lesson_filter=None) -> Dict:
+        t0 = time.time()
+        pipe = UnitPipeline(
+            self.gen_client, self.val_client, self.settings,
+            unit["language"], unit["level"], unit["topic"],
+            store=self.store, write=True, stats=self.stats,
+            log=lambda msg: tqdm.write(msg),
         )
-        print(f"  Generation model: {self.generation_model.model}")
-
-        # Reuse the same client when validation targets the same server+model
-        val_config = self.config["llm_servers"]["validation"]
-        if (
-            val_config["url"] == gen_config["url"]
-            and val_config["model"] == gen_config["model"]
-        ):
-            self.validation_model = self.generation_model
-            print("  Validation model: (same as generation)")
-        else:
-            self.validation_model = LLMClient(
-                base_url=val_config["url"],
-                api_key=val_config["api_key"],
-                model=val_config["model"],
-                debug=self.debug,
-                no_think=self.no_think,
-            )
-            print(f"  Validation model: {self.validation_model.model}")
-
-    def get_combinations(
-        self,
-        languages_filter: Optional[List[str]] = None,
-        levels_filter: Optional[List[str]] = None,
-        topics_filter: Optional[List[str]] = None,
-        exercise_types_filter: Optional[List[str]] = None,
-    ) -> List[Dict[str, str]]:
-        """Get all (language, level, topic, exercise_type) combinations to process.
-
-        Args:
-            languages_filter: Filter to specific languages
-            levels_filter: Filter to specific levels
-            topics_filter: Filter to specific topics
-            exercise_types_filter: Filter to specific exercise types
-
-        Returns:
-            List of combination dictionaries
-        """
-        languages = languages_filter or self.config["languages"]
-        levels = levels_filter or self.config["levels"]
-        topics = topics_filter or self.config["topics"]
-        exercise_types = exercise_types_filter or self.config["exercise_types"]
-
-        combinations = []
-        for language in languages:
-            for level in levels:
-                for topic in topics:
-                    for exercise_type in exercise_types:
-                        combinations.append(
-                            {
-                                "language": language,
-                                "level": level,
-                                "topic": topic,
-                                "exercise_type": exercise_type,
-                            }
-                        )
-
-        return combinations
-
-    def generate_exercise(
-        self, language: str, level: str, topic: str, exercise_type: str
-    ) -> Optional[Any]:
-        """Generate a single exercise using the LLM.
-
-        Args:
-            language: Target language
-            level: Difficulty level
-            topic: Topic
-            exercise_type: Type of exercise
-
-        Returns:
-            Dict of generated exercise data in the shape `insert_exercise` expects,
-            or None if generation/validation failed.
-        """
         try:
-            # Fetch existing exercises to use as examples for diversity
-            existing_examples = self.fetch_existing_exercises_for_examples(
-                language, level, topic, exercise_type, limit=3
-            )
-
-            if existing_examples and self.debug:
-                print(
-                    f"Using {len(existing_examples)} existing exercises as examples for diversity"
-                )
-
-            result = exercise_generator.generate_exercise(
-                self.generation_model,
-                exercise_type,
-                language,
-                level,
-                topic,
-                existing_examples,
-            )
-
-            if result is None:
-                return None
-
-            if exercise_type == "pairs":
-                result_dict = {"word_pairs": [pair.model_dump() for pair in result]}
-            else:
-                result_dict = result.model_dump()
-
-            self.stats["total_generated"] += 1
-            return result_dict
-
-        except Exception as e:
-            if self.debug:
-                import traceback
-
-                traceback.print_exc()
-            self.stats["generation_failures"] += 1
-            return None
-
-    def validate_exercise(
-        self, exercise_data: Dict, language: str, level: str, exercise_type: str
-    ) -> Tuple[bool, Any]:
-        """Validate a generated exercise using the validation LLM.
-
-        Args:
-            exercise_data: Generated exercise data
-            language: Target language
-            level: Difficulty level
-            exercise_type: Type of exercise
-
-        Returns:
-            Tuple of (passed: bool, validation_result)
-        """
-        try:
-            # Get converter for this exercise type
-            converter = get_converter(exercise_type, language, level)
-
-            # For fill-in-blank exercises, do pre-validation on translation
-            if exercise_type == "fill_in_blank" and hasattr(
-                converter, "validate_translation"
-            ):
-                translation = exercise_data.get("translation", "")
-                is_valid, error_msg = converter.validate_translation(translation)
-                if not is_valid:
-                    print(f"  ❌ Pre-validation failed: {error_msg}")
-                    self.stats["validation_failures"] += 1
-                    return False, {"error": error_msg, "issues_found": [error_msg]}
-
-            # Convert exercise to text and build the validation prompt
-            exercise_text = converter.convert_to_text(exercise_data)
-            prompt = converter.get_validation_prompt(exercise_text)
-
-            validation_schema = get_validation_schema(exercise_type)
-            temperature = self.config["llm_servers"]["validation"]["temperature"]
-            validation_result = self.validation_model.generate(
-                validation_schema,
-                system_prompt="You are a rigorous language learning content reviewer.",
-                user_prompt=prompt,
-                temperature=temperature,
-            )
-
-            if validation_result is None:
-                self.stats["validation_failures"] += 1
-                return False, {
-                    "error": "Validation model failed to return structured output"
-                }
-
-            self.stats["total_validated"] += 1
-
-            # Check if passed
-            threshold = self.config["generation_settings"]["validation_threshold"]
-            passed = validation_result.overall_quality_score >= threshold
-
-            # For fill-in-blank, also check ambiguity and translation blanks
-            if (
-                exercise_type == "fill_in_blank"
-                and self.config["generation_settings"][
-                    "require_unambiguous_fill_in_blank"
-                ]
-            ):
-                if isinstance(validation_result, FillInBlankValidation):
-                    if not validation_result.is_unambiguous:
-                        print(f"  ❌ Validation failed: Exercise is ambiguous")
-                        passed = False
-                    # Also check that translation has no blanks
-                    if not validation_result.translation_has_no_blanks:
-                        print(f"  ❌ Validation failed: Translation has blanks")
-                        passed = False
-
-            if not passed:
-                self.stats["validation_failures"] += 1
-                if passed == (validation_result.overall_quality_score >= threshold):
-                    print(
-                        f"  ❌ Validation failed: Quality score {validation_result.overall_quality_score} < threshold {threshold}"
-                    )
-
-            return passed, validation_result
-
-        except Exception as e:
-            if self.debug:
-                import traceback
-
-                traceback.print_exc()
-            self.stats["validation_failures"] += 1
-            # Return failed validation
-            return False, {"error": str(e)}
-
-    def insert_exercise(
-        self,
-        exercise_data: Dict,
-        language: str,
-        level: str,
-        topic: str,
-        exercise_type: str,
-    ) -> bool:
-        """Insert validated exercise into database.
-
-        Args:
-            exercise_data: Validated exercise data
-            language: Target language
-            level: Difficulty level
-            topic: Topic
-            exercise_type: Type of exercise
-
-        Returns:
-            True if successfully inserted, False otherwise
-        """
-        if self.dry_run:
-            print(f"  [DRY RUN] Would insert {exercise_type} exercise")
-            return True
-
-        try:
-            with LanguageDB(self.db_path) as db:
-                # Generate lesson ID (unique identifier)
-                timestamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
-                lesson_id = f"{language}_{level}_{topic}_{exercise_type}_{timestamp}"
-                unique_suffix = f"{timestamp}_{uuid.uuid4().hex[:8]}"
-
-                # Insert based on exercise type
-                if exercise_type == "conversations":
-                    db.add_conversation_exercise(
-                        exercise_name=f"{language}_{level}_{topic}_conversation_{unique_suffix}",
-                        language=language,
-                        topic=topic,
-                        difficulty_level=level.capitalize(),
-                        conversations=exercise_data.get("conversation", []),
-                        summary=exercise_data.get("conversation_summary", ""),
-                        lesson_id=lesson_id,
-                    )
-                elif exercise_type == "pairs":
-                    pairs = exercise_data.get("word_pairs", [])
-                    db.add_pair_exercise_batch(
-                        exercise_name=f"{language}_{level}_{topic}_pairs_{unique_suffix}",
-                        language=language,
-                        topic=topic,
-                        difficulty_level=level.capitalize(),
-                        language_1="English",
-                        language_2=language,
-                        pairs=pairs,
-                        lesson_id=lesson_id,
-                    )
-                elif exercise_type == "translations":
-                    db.add_translation_exercise(
-                        exercise_name=f"{language}_{level}_{topic}_translation_{unique_suffix}",
-                        language=language,
-                        topic=topic,
-                        difficulty_level=level.capitalize(),
-                        language_1="English",
-                        language_2=language,
-                        language_1_content=exercise_data.get("English", ""),
-                        language_2_content=exercise_data.get(language, ""),
-                        lesson_id=lesson_id,
-                    )
-                elif exercise_type == "fill_in_blank":
-                    db.add_fill_in_blank_exercise(
-                        exercise_name=f"{language}_{level}_{topic}_fill_in_blank_{unique_suffix}",
-                        language=language,
-                        topic=topic,
-                        difficulty_level=level.capitalize(),
-                        sentence=exercise_data.get("sentence", ""),
-                        correct_answer=exercise_data.get("correct_answer", ""),
-                        incorrect_1=exercise_data.get("incorrect_1", ""),
-                        incorrect_2=exercise_data.get("incorrect_2", ""),
-                        blank_position=exercise_data.get("blank_position", 0),
-                        translation=exercise_data.get("translation", ""),
-                        lesson_id=lesson_id,
-                    )
-
-            self.stats["total_inserted"] += 1
-            return True
-
-        except Exception as e:
-            if self.debug:
-                import traceback
-
-                traceback.print_exc()
-            print(f"  Error inserting exercise: {e}")
-            return False
-
-    def process_combination(self, combination: Dict, pbar=None) -> List[Dict]:
-        """Process a single combination with retries.
-
-        Args:
-            combination: Dictionary with language, level, topic, exercise_type
-            pbar: Optional tqdm progress bar to update
-
-        Returns:
-            List of failures (empty if all succeeded)
-        """
-        language = combination["language"]
-        level = combination["level"]
-        topic = combination["topic"]
-        exercise_type = combination["exercise_type"]
-
-        lessons_per_combo = self.config["generation_settings"][
-            "lessons_per_combination"
-        ]
-        max_retries = self.config["generation_settings"]["max_retries"]
-
-        combination_failures = []
-
-        for lesson_num in range(lessons_per_combo):
-            self.stats["total_attempted"] += 1
-            success = False
-
-            for attempt in range(max_retries):
-                # Generate exercise (may return a single dict or list of dicts for fill_in_blank)
-                exercise_data = self.generate_exercise(
-                    language, level, topic, exercise_type
-                )
-
-                if exercise_data is None:
-                    continue  # Try again
-
-                # All exercise types now return a single dict
-                # Validate exercise
-                passed, validation_result = self.validate_exercise(
-                    exercise_data, language, level, exercise_type
-                )
-
-                if not passed:
-                    failed_validation = validation_result
-                    # Log validation failure on last attempt
-                    if attempt == max_retries - 1:
-                        combination_failures.append(
-                            {
-                                "combination": combination.copy(),
-                                "lesson_number": lesson_num,
-                                "attempt": attempt + 1,
-                                "error_type": "validation_failed",
-                                "validation_result": (
-                                    _convert_to_dict(failed_validation)
-                                    if failed_validation
-                                    else "Unknown error"
-                                ),
-                                "generated_data": _convert_to_dict(exercise_data),
-                            }
-                        )
-                    continue  # Try again
-
-                # Validation passed!
-                print(
-                    f"  ✅ Validation passed (score: {validation_result.overall_quality_score})"
-                )
-
-                # Check similarity to existing exercises
-                existing_for_similarity = self.fetch_existing_exercises_for_examples(
-                    language, level, topic, exercise_type, limit=10
-                )
-                if existing_for_similarity:
-                    converter = get_converter(exercise_type, language, level)
-                    is_similar, reason = converter.is_too_similar(
-                        exercise_data, existing_for_similarity, threshold=0.6
-                    )
-                    if is_similar:
-                        print(f"  ❌ Similarity check failed: {reason}")
-                        # Log similarity failure on last attempt
-                        if attempt == max_retries - 1:
-                            combination_failures.append(
-                                {
-                                    "combination": combination.copy(),
-                                    "lesson_number": lesson_num,
-                                    "attempt": attempt + 1,
-                                    "error_type": "similarity_check_failed",
-                                    "error_message": reason,
-                                    "generated_data": _convert_to_dict(exercise_data),
-                                }
-                            )
-                        continue  # Try again
-
-                print(f"  ✅ Similarity check passed, inserting into database...")
-                # Insert into database
-                if self.insert_exercise(
-                    exercise_data, language, level, topic, exercise_type
-                ):
-                    print(f"  ✅ Successfully inserted exercise!")
-                    success = True
-                    break  # Success, move to next lesson
-                else:
-                    print(f"  ❌ Failed to insert exercise")
-                    # Database insertion failed - continue to retry
-                    continue
-
-            if not success and len(combination_failures) == 0:
-                # Failed all retries but no validation failure logged (must be generation failure)
-                combination_failures.append(
-                    {
-                        "combination": combination.copy(),
-                        "lesson_number": lesson_num,
-                        "attempt": max_retries,
-                        "error_type": "generation_failed",
-                        "error_message": "Failed to generate exercise after max retries",
-                    }
-                )
-
-            # Update progress bar after each lesson
-            if pbar:
-                pbar.update(1)
-
-        return combination_failures
-
-    def run(
-        self,
-        languages_filter: Optional[List[str]] = None,
-        levels_filter: Optional[List[str]] = None,
-        topics_filter: Optional[List[str]] = None,
-        exercise_types_filter: Optional[List[str]] = None,
-        max_combinations: Optional[int] = None,
-    ):
-        """Run the content generation pipeline.
-
-        Args:
-            languages_filter: Filter to specific languages
-            levels_filter: Filter to specific levels
-            topics_filter: Filter to specific topics
-            exercise_types_filter: Filter to specific exercise types
-            max_combinations: Limit number of combinations (for testing)
-        """
-        # Get combinations to process
-        combinations = self.get_combinations(
-            languages_filter, levels_filter, topics_filter, exercise_types_filter
+            failures = pipe.run(exercise_types, lesson_filter)
+        except Exception as exc:  # keep the pool alive; record and move on
+            logging.exception("Unit %s failed", unit)
+            failures = [dict(unit, exercise_type=et, stage="exception", issues=[str(exc)], lesson_number=None) for et in exercise_types]
+        with self._lock:
+            self.failures.extend(failures)
+            self.save_report(time.time() - self._t0, quiet=True)  # incremental: survives crashes
+        counts = {et: len(pipe.accepted.get(et, [])) for et in exercise_types}
+        tqdm.write(
+            f"  done {unit['language']}/{unit['level']}/{unit['topic']}: "
+            + ", ".join(f"{k}={v}" for k, v in counts.items())
+            + f", failures={len(failures)} ({time.time() - t0:.0f}s)"
         )
+        return counts
 
-        if max_combinations:
-            combinations = combinations[:max_combinations]
+    def run(self, units: List[Dict], exercise_types: List[str], lesson_filters: Optional[Dict] = None):
+        s = self.settings
+        print("=" * 78)
+        print("AHLingo content generation")
+        print(f"  DB:            {self.db_path}")
+        print(f"  generation:    {self.gen_client.settings.describe()} (thinking={'on' if s.thinking_generation else 'off'})")
+        print(f"  validation:    {self.val_client.settings.describe()} (thinking={'on' if s.thinking_validation else 'off'}, enabled={s.validate})")
+        print(f"  dictionary:    {'on (' + s.dictionary.index_dir + ')' if s.dictionary.enabled else 'off'}   languagetool: {'on' if s.languagetool.enabled else 'off'}")
+        print(f"  units:         {len(units)}  x  types: {', '.join(exercise_types)}")
+        print(f"  lessons/unit:  {s.lessons_per_unit}  batch sizes: {s.batch_sizes}  concurrency: {self.concurrency}")
+        print("=" * 78)
+        t0 = time.time()
+        with ThreadPoolExecutor(self.concurrency) as pool, tqdm(total=len(units), desc="units") as bar:
+            futures = []
+            for u in units:
+                key = (u["language"], u["level"], u["topic"])
+                lf = lesson_filters.get(key) if lesson_filters else None
+                futures.append(pool.submit(self._run_unit, u, exercise_types, lf))
+            for fut in as_completed(futures):
+                fut.result()
+                bar.update(1)
+        elapsed = time.time() - t0
+        self.print_summary(elapsed)
+        self.save_report(elapsed)
 
-        print(f"\n{'='*80}")
-        print(f"CONTENT GENERATION PIPELINE")
-        print(f"{'='*80}")
-        print(f"Total combinations to process: {len(combinations)}")
+    def print_summary(self, elapsed: float):
+        d = self.stats.as_dict()
+        print("\n" + "=" * 78)
+        print(f"GENERATION SUMMARY  ({elapsed / 60:.1f} min)")
+        for k, v in d["counts"].items():
+            print(f"  {k:40s} {v}")
+        tot = defaultdict(float)
+        for stage, vals in d["llm"].items():
+            for k, v in vals.items():
+                tot[k] += v
         print(
-            f"Lessons per combination: {self.config['generation_settings']['lessons_per_combination']}"
+            f"  LLM calls={int(tot['calls'])} requests={int(tot['requests'])} "
+            f"prompt_tokens={int(tot['prompt_tokens'])} (cached {int(tot['cached_tokens'])}) "
+            f"completion_tokens={int(tot['completion_tokens'])} (reasoning {int(tot['reasoning_tokens'])}) "
+            f"failed_calls={int(tot['failed_calls'])}"
         )
-        print(
-            f"Total exercises to generate: {len(combinations) * self.config['generation_settings']['lessons_per_combination']}"
-        )
-        print(f"{'='*80}\n")
+        print(f"  final failures: {len(self.failures)}")
+        print("=" * 78)
 
-        # Setup models
-        self.setup_models()
-
-        # Calculate total exercises for progress bar
-        total_exercises = (
-            len(combinations)
-            * self.config["generation_settings"]["lessons_per_combination"]
-        )
-
-        # Process each combination sequentially with progress bar per exercise
-        with tqdm(total=total_exercises, desc="Generating exercises") as pbar:
-            for combination in combinations:
-                failures = self.process_combination(combination, pbar)
-                self.failures.extend(failures)
-
-        # Print summary
-        self.print_summary()
-
-        # Save failures
-        if self.failures:
-            self.save_failures()
-
-    def print_summary(self):
-        """Print generation statistics."""
-        print(f"\n{'='*80}")
-        print(f"GENERATION SUMMARY")
-        print(f"{'='*80}")
-        print(f"Total attempted: {self.stats['total_attempted']}")
-        print(f"Successfully generated: {self.stats['total_generated']}")
-        print(f"Successfully validated: {self.stats['total_validated']}")
-        print(f"Successfully inserted: {self.stats['total_inserted']}")
-        print(f"Generation failures: {self.stats['generation_failures']}")
-        print(f"Validation failures: {self.stats['validation_failures']}")
-        print(f"Total failures: {len(self.failures)}")
-
-        if self.stats["total_attempted"] > 0:
-            success_rate = (
-                self.stats["total_inserted"] / self.stats["total_attempted"] * 100
-            )
-            print(f"Success rate: {success_rate:.1f}%")
-
-        print(f"{'='*80}\n")
-
-    def save_failures(self):
-        """Save failures to JSON file."""
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        failures_dir = Path("logs/generation")
-        failures_dir.mkdir(parents=True, exist_ok=True)
-
-        failures_file = failures_dir / f"failures_{timestamp}.json"
-
-        # Convert all Pydantic models to dicts for JSON serialization
-        # Use the recursive converter on the entire failures list
-        failures_data = {
+    def save_report(self, elapsed: float, quiet: bool = False):
+        """Run report incl. every failed lesson; usable with --retry-failures."""
+        self.failures_dir.mkdir(parents=True, exist_ok=True)
+        report = {
             "timestamp": datetime.now().isoformat(),
-            "config_used": self.config,
-            "stats": self.stats,
-            "failures": _convert_to_dict(self.failures),
+            "elapsed_seconds": elapsed,
+            "db_path": self.db_path,
+            "generation_llm": settings_as_dict(self.gen_client.settings),
+            "validation_llm": settings_as_dict(self.val_client.settings),
+            "settings": vars(self.settings),
+            "stats": self.stats.as_dict(),
+            "failures": self.failures,
         }
+        tmp = self.report_path.with_suffix(".tmp")
+        with open(tmp, "w") as f:
+            json.dump(report, f, indent=2, ensure_ascii=False, default=str)
+        tmp.replace(self.report_path)
+        if not quiet:
+            print(f"Run report ({len(self.failures)} failed lessons): {self.report_path}")
 
-        with open(failures_file, "w") as f:
-            json.dump(failures_data, f, indent=2)
 
-        print(f"Failures saved to: {failures_file}")
+def failures_to_filters(path: str) -> Dict:
+    """{(language, level, topic): {exercise_type: set(lesson_numbers) | None}}.
 
-    def load_failures(self, failures_file: str) -> List[Dict]:
-        """Load failures from JSON file for retry.
+    Only the failed lessons are regenerated (None = every missing lesson of that
+    type). Legacy failure files (one entry per old "combination") map to None.
+    """
+    with open(path) as f:
+        data = json.load(f)
+    out: Dict = {}
+    for fail in data.get("failures", []):
+        if "combination" in fail:  # legacy format
+            combo, n = fail["combination"], None
+        else:
+            combo, n = fail, fail.get("lesson_number")
+        key = (combo["language"], combo["level"], combo["topic"])
+        et = combo.get("exercise_type")
+        et = "pairs" if et == "vocabulary" else et
+        entry = out.setdefault(key, {})
+        if n is None:
+            entry[et] = None
+        elif et not in entry:
+            entry[et] = {int(n)}
+        elif entry[et] is not None:
+            entry[et].add(int(n))
+    return out
 
-        Args:
-            failures_file: Path to failures JSON file
 
-        Returns:
-            List of failure dictionaries
-        """
-        with open(failures_file, "r") as f:
-            failures_data = json.load(f)
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        description="Generate AHLingo exercises (curriculum-first, batched, validated)"
+    )
+    p.add_argument("--config", default=str(DEFAULT_CONFIG), help="Path to config JSON")
+    p.add_argument("--db-path", default=str(DEFAULT_DB), help="Output SQLite database")
+    g = p.add_argument_group("selection")
+    g.add_argument("--languages", help="Comma-separated, e.g. French,Ukrainian")
+    g.add_argument("--levels", help="Comma-separated, e.g. beginner,advanced")
+    g.add_argument("--topics", help="Topics (they contain commas: separate several with ';')")
+    g.add_argument("--exercise-types", help="Comma-separated: pairs,conversations,translations,fill_in_blank")
+    g.add_argument("--max-units", "--max-combinations", dest="max_units", type=int, help="Limit number of units (testing)")
+    g.add_argument("--add-language", help="Generate everything for a language not in the config")
+    g.add_argument("--add-level", help="Generate everything for a new level")
+    g.add_argument("--add-topic", help="Generate everything for a new topic")
+    g.add_argument("--retry-failures", help="Failures JSON from a previous run: regenerate only the failed lessons")
+    m = p.add_argument_group("LLM endpoint (CLI > env AHLINGO_LLM_* > config)")
+    m.add_argument("--base-url")
+    m.add_argument("--api-key")
+    m.add_argument("--model", "--generation-model", dest="model")
+    m.add_argument("--validation-base-url")
+    m.add_argument("--validation-api-key")
+    m.add_argument("--validation-model")
+    t = p.add_argument_group("generation settings (override config)")
+    t.add_argument("--lessons", type=int, help="Lessons (= exercises per type) per unit")
+    t.add_argument("--batch-size", action="append", default=[], metavar="TYPE=N",
+                   help="Per-type batch size, e.g. conversations=5 (repeatable); TYPE may be 'all'")
+    t.add_argument("--concurrency", type=int, help="Units processed in parallel")
+    t.add_argument("--generation-thinking", choices=["on", "off"])
+    t.add_argument("--validation-thinking", choices=["on", "off"])
+    t.add_argument("--validation-batch-size", type=int, help="Items per validation call (keep ~10 with thinking on)")
+    t.add_argument("--no-think", action="store_true", help="Thinking off for generation AND validation")
+    t.add_argument("--no-validate", action="store_true", help="Skip LLM validation (deterministic + similarity checks only)")
+    t.add_argument("--repair-rounds", type=int)
+    t.add_argument("--dictionary", choices=["on", "off"], help="Wiktionary grounding of vocabulary (generation_settings.dictionary)")
+    t.add_argument("--dictionary-dir", help="Directory with <code>.sqlite dictionary indexes")
+    t.add_argument("--languagetool", choices=["on", "off"], help="LanguageTool grammar check (generation_settings.languagetool)")
+    o = p.add_argument_group("misc")
+    o.add_argument("--dry-run", action="store_true", help="Run against a temporary copy of the DB")
+    o.add_argument("--debug", action="store_true")
+    o.add_argument("--failures-dir", default="logs/generation")
+    return p
 
-        return failures_data.get("failures", [])
 
-    def retry_failures(self, failures_file: str):
-        """Retry failed combinations from a previous run.
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING, format="%(levelname)s %(message)s")
+    config = load_config(args.config)
+    gs = config.get("generation_settings", {})
+    settings = PipelineSettings.from_config(gs)
 
-        Args:
-            failures_file: Path to failures JSON file
-        """
-        print(f"\nLoading failures from: {failures_file}")
-        failures = self.load_failures(failures_file)
+    if args.lessons:
+        settings.lessons_per_unit = args.lessons
+    for spec in args.batch_size:
+        k, _, v = spec.partition("=")
+        if k == "all":
+            for key in settings.batch_sizes:
+                settings.batch_sizes[key] = int(v)
+        else:
+            settings.batch_sizes[k.strip()] = int(v)
+    if args.generation_thinking:
+        settings.thinking_generation = args.generation_thinking == "on"
+    if args.validation_thinking:
+        settings.thinking_validation = args.validation_thinking == "on"
+    if args.validation_batch_size:
+        settings.validation_batch_size = args.validation_batch_size
+    if args.no_think:
+        settings.thinking_generation = settings.thinking_validation = False
+    if args.no_validate:
+        settings.validate = False
+    if args.repair_rounds is not None:
+        settings.repair_rounds = args.repair_rounds
+    if args.dictionary:
+        settings.dictionary.enabled = args.dictionary == "on"
+    if args.dictionary_dir:
+        settings.dictionary.index_dir = args.dictionary_dir
+    if args.languagetool:
+        settings.languagetool.enabled = args.languagetool == "on"
 
-        print(f"Found {len(failures)} failures to retry")
-
-        # Extract unique combinations from failures
-        combinations = []
-        seen = set()
-
-        for failure in failures:
-            combo = failure.get("combination", {})
-            combo_key = (
-                combo.get("language"),
-                combo.get("level"),
-                combo.get("topic"),
-                combo.get("exercise_type"),
-            )
-
-            if combo_key not in seen:
-                seen.add(combo_key)
-                combinations.append(combo)
-
-        print(f"Unique combinations to retry: {len(combinations)}")
-
-        # Setup models
-        self.setup_models()
-
-        # Calculate total exercises for progress bar
-        total_exercises = (
-            len(combinations)
-            * self.config["generation_settings"]["lessons_per_combination"]
+    try:
+        gen_overrides = {"base_url": args.base_url, "api_key": args.api_key, "model": args.model}
+        gen_settings = load_llm_settings(config, "generation", overrides=gen_overrides)
+        val_settings = load_llm_settings(
+            config, "validation",
+            overrides={"base_url": args.validation_base_url, "api_key": args.validation_api_key, "model": args.validation_model},
+            generation_overrides=gen_overrides,
         )
+        gen_client = LLMClient(settings=gen_settings, debug=args.debug)
+        val_client = gen_client if val_settings == gen_settings else LLMClient(settings=val_settings, debug=args.debug)
+        gen_client.verify_model()
+        if val_client is not gen_client:
+            val_client.verify_model()
+    except LLMConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
-        # Process each combination with progress bar per exercise
-        with tqdm(total=total_exercises, desc="Retrying exercises") as pbar:
-            for combination in combinations:
-                failures = self.process_combination(combination, pbar)
-                self.failures.extend(failures)
-
-        # Print summary
-        self.print_summary()
-
-        # Save new failures
-        if self.failures:
-            self.save_failures()
-
-    def check_existing_content(
-        self, language: str, level: str, topic: str, exercise_type: str
-    ) -> bool:
-        """Check if content already exists in database for this combination.
-
-        Args:
-            language: Target language
-            level: Difficulty level
-            topic: Topic
-            exercise_type: Exercise type
-
-        Returns:
-            True if content exists, False otherwise
-        """
-        try:
-            with LanguageDB(self.db_path) as db:
-                # Query for existing exercises using JOINs to avoid needing IDs
-                query = """
-                    SELECT COUNT(*) FROM exercises_info e
-                    JOIN languages l ON e.language_id = l.id
-                    JOIN difficulties d ON e.difficulty_id = d.id
-                    JOIN topics t ON e.topic_id = t.id
-                    WHERE l.language = ? AND d.difficulty_level = ? AND t.topic = ?
-                    AND e.exercise_type = ?
-                """
-                db.cursor.execute(
-                    query, (language, level.capitalize(), topic, exercise_type)
-                )
-                result = db.cursor.fetchone()
-                count = result[0] if result else 0
-
-                return count > 0
-
-        except Exception as e:
-            if self.debug:
-                print(f"Error checking existing content: {e}")
-            return False
-
-    def fetch_existing_exercises_for_examples(
-        self, language: str, level: str, topic: str, exercise_type: str, limit: int = 3
-    ) -> Optional[List[Dict[str, Any]]]:
-        """Fetch existing exercises to use as examples for generation.
-
-        Args:
-            language: Target language
-            level: Difficulty level
-            topic: Topic
-            exercise_type: Exercise type
-            limit: Maximum number of examples to fetch (default 3)
-
-        Returns:
-            List of exercise dictionaries or None if no exercises exist
-        """
-        try:
-            with LanguageDB(self.db_path) as db:
-                # Map exercise types to their table names (support both singular and plural)
-                type_to_table = {
-                    "fill_in_blank": "fill_in_blank_exercises",
-                    "translation": "translation_exercises",
-                    "translations": "translation_exercises",  # Support plural form
-                    "multiple_choice": "multiple_choice_exercises",
-                    "conversation": "conversation_exercises",
-                    "conversations": "conversation_exercises",  # Support plural form
-                    "pair": "pair_exercises",
-                    "pairs": "pair_exercises",  # Support plural form
-                }
-
-                table_name = type_to_table.get(exercise_type)
-                if not table_name:
-                    if self.debug:
-                        print(f"Unknown exercise type for examples: {exercise_type}")
-                    return None
-
-                # Query for existing exercises
-                query = f"""
-                    SELECT ex.* FROM {table_name} ex
-                    JOIN exercises_info e ON ex.exercise_id = e.id
-                    JOIN languages l ON e.language_id = l.id
-                    JOIN difficulties d ON e.difficulty_id = d.id
-                    JOIN topics t ON e.topic_id = t.id
-                    WHERE l.language = ? AND d.difficulty_level = ? AND t.topic = ?
-                    ORDER BY RANDOM()
-                    LIMIT ?
-                """
-                db.cursor.execute(
-                    query, (language, level.capitalize(), topic, limit * 2)
-                )
-                rows = db.cursor.fetchall()
-
-                if not rows:
-                    return None
-
-                # Get column names
-                columns = [description[0] for description in db.cursor.description]
-
-                # Convert rows to dictionaries
-                exercises = []
-                seen_content = set()  # Track unique content
-
-                for row in rows:
-                    exercise_dict = dict(zip(columns, row))
-
-                    # Create a unique key based on exercise type
-                    # For fill-in-blank: sentence + translation
-                    # For translation: language_1_content + language_2_content
-                    # For others: primary content field
-                    if exercise_type == "fill_in_blank":
-                        unique_key = (
-                            exercise_dict.get("sentence", ""),
-                            exercise_dict.get("translation", ""),
-                        )
-                    elif exercise_type == "translation":
-                        unique_key = (
-                            exercise_dict.get("language_1_content", ""),
-                            exercise_dict.get("language_2_content", ""),
-                        )
-                    else:
-                        # For other types, use first text field as unique key
-                        unique_key = str(
-                            list(exercise_dict.values())[2:4]
-                        )  # Skip id and exercise_id
-
-                    # Only add if we haven't seen this content before
-                    if unique_key not in seen_content:
-                        seen_content.add(unique_key)
-                        exercises.append(exercise_dict)
-
-                    # Stop if we have enough unique examples
-                    if len(exercises) >= limit:
-                        break
-
-                return exercises if exercises else None
-
-        except Exception as e:
-            if self.debug:
-                print(f"Error fetching existing exercises for examples: {e}")
-                import traceback
-
-                traceback.print_exc()
-            return None
-
-    def filter_existing_combinations(
-        self, combinations: List[Dict]
-    ) -> Tuple[List[Dict], int]:
-        """Filter out combinations that already exist in the database.
-
-        Args:
-            combinations: List of combination dictionaries
-
-        Returns:
-            Tuple of (filtered_combinations, skipped_count)
-        """
-        filtered = []
-        skipped = 0
-
-        for combo in combinations:
-            exists = self.check_existing_content(
-                combo["language"],
-                combo["level"],
-                combo["topic"],
-                combo["exercise_type"],
-            )
-
-            if not exists:
-                filtered.append(combo)
-            else:
-                skipped += 1
-
-        return filtered, skipped
-
-
-def main():
-    """Main entry point."""
-    parser = argparse.ArgumentParser(
-        description="Generate language learning content with integrated validation"
-    )
-
-    # Basic arguments
-    parser.add_argument(
-        "--config",
-        type=str,
-        default="content/generation/config/database_generation.json",
-        help="Path to configuration JSON file",
-    )
-    parser.add_argument(
-        "--db-path",
-        type=str,
-        help="Path to database file (defaults to repo root/database/languageLearningDatabase.db)",
-    )
-
-    # Filtering arguments
-    parser.add_argument(
-        "--languages",
-        type=str,
-        help="Comma-separated list of languages to generate (e.g., 'French,Spanish')",
-    )
-    parser.add_argument(
-        "--levels",
-        type=str,
-        help="Comma-separated list of difficulty levels (e.g., 'beginner,intermediate')",
-    )
-    parser.add_argument(
-        "--topics",
-        type=str,
-        help="Comma-separated list of topics (e.g., 'Greetings and introductions,Food')",
-    )
-    parser.add_argument(
-        "--exercise-types",
-        type=str,
-        help="Comma-separated list of exercise types (e.g., 'conversations,fill_in_blank')",
-    )
-
-    # Model overrides
-    parser.add_argument(
-        "--generation-model",
-        type=str,
-        help="Override generation model from config",
-    )
-    parser.add_argument(
-        "--validation-model",
-        type=str,
-        help="Override validation model from config",
-    )
-
-    # Debug flags
-    parser.add_argument(
-        "--debug",
-        action="store_true",
-        help="Enable debug mode with prompt/response inspection",
-    )
-    parser.add_argument(
-        "--no-think",
-        action="store_true",
-        help="Prepend /no_think to model prompts",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Don't insert to database (testing only)",
-    )
-    parser.add_argument(
-        "--max-combinations",
-        type=int,
-        help="Limit number of combinations (for testing)",
-    )
-
-    # Incremental database updates
-    parser.add_argument(
-        "--add-language",
-        type=str,
-        help="Add new language to existing database (generates all levels/topics/types for this language)",
-    )
-    parser.add_argument(
-        "--add-level",
-        type=str,
-        help="Add new level to existing database (generates all languages/topics/types for this level)",
-    )
-    parser.add_argument(
-        "--add-topic",
-        type=str,
-        help="Add new topic to existing database (generates all languages/levels/types for this topic)",
-    )
-
-    # Retry failures
-    parser.add_argument(
-        "--retry-failures",
-        type=str,
-        help="Retry from failures JSON file",
-    )
-
-    args = parser.parse_args()
-
-    # Set up database path
-    if args.db_path:
-        db_path = args.db_path
-    else:
-        script_dir = Path(__file__).parent.parent  # repo root directory
-        db_path = str(script_dir / "database" / "languageLearningDatabase.db")
-
-        # Create database directory if it doesn't exist
-        db_dir = script_dir / "database"
-        db_dir.mkdir(exist_ok=True)
-
-    # Parse filters
-    languages_filter = None
-    if args.languages:
-        languages_filter = [lang.strip() for lang in args.languages.split(",")]
-
-    levels_filter = None
-    if args.levels:
-        levels_filter = [level.strip() for level in args.levels.split(",")]
-
-    topics_filter = None
-    if args.topics:
-        topics_filter = [topic.strip() for topic in args.topics.split(",")]
-
-    exercise_types_filter = None
-    if args.exercise_types:
-        exercise_types_filter = [et.strip() for et in args.exercise_types.split(",")]
-
-    # Create generator
-    generator = ContentGenerator(
-        config_path=args.config,
-        db_path=db_path,
-        generation_model=args.generation_model,
-        validation_model=args.validation_model,
-        debug=args.debug,
-        no_think=args.no_think,
-        dry_run=args.dry_run,
-    )
-
-    # Handle retry failures mode
-    if args.retry_failures:
-        generator.retry_failures(args.retry_failures)
-        return
-
-    # Handle --add-* arguments (incremental updates)
+    languages = _split(args.languages)
+    levels = _split(args.levels)
+    topics = _split_topics(args.topics, config["topics"])
+    types = _split(args.exercise_types) or config["exercise_types"]
+    unknown = [t for t in types if t not in EXERCISE_TYPES]
+    if unknown:
+        print(f"ERROR: unknown exercise types {unknown}; choose from {EXERCISE_TYPES}", file=sys.stderr)
+        return 2
     if args.add_language:
-        if not args.add_language in generator.config["languages"]:
-            # Add to config temporarily
-            generator.config["languages"].append(args.add_language)
-        languages_filter = [args.add_language]
-        print(f"Adding new language: {args.add_language}")
-        print(f"Will generate all levels/topics/types for this language")
-
+        languages = [args.add_language]
     if args.add_level:
-        if not args.add_level in generator.config["levels"]:
-            generator.config["levels"].append(args.add_level)
-        levels_filter = [args.add_level]
-        print(f"Adding new level: {args.add_level}")
-        print(f"Will generate all languages/topics/types for this level")
-
+        levels = [args.add_level]
     if args.add_topic:
-        if not args.add_topic in generator.config["topics"]:
-            generator.config["topics"].append(args.add_topic)
-        topics_filter = [args.add_topic]
-        print(f"Adding new topic: {args.add_topic}")
-        print(f"Will generate all languages/levels/types for this topic")
+        topics = [args.add_topic]
 
-    # Run generation
-    generator.run(
-        languages_filter=languages_filter,
-        levels_filter=levels_filter,
-        topics_filter=topics_filter,
-        exercise_types_filter=exercise_types_filter,
-        max_combinations=args.max_combinations,
+    generator = ContentGenerator(
+        config, args.db_path, gen_client, val_client, settings,
+        concurrency=args.concurrency or gs.get("concurrency", 2),
+        dry_run=args.dry_run, failures_dir=args.failures_dir,
     )
+
+    lesson_filters = None
+    if args.retry_failures:
+        lesson_filters = failures_to_filters(args.retry_failures)
+        # --languages / --levels / --topics narrow the retry to those units.
+        lesson_filters = {
+            k: v for k, v in lesson_filters.items()
+            if (not languages or k[0] in languages)
+            and (not levels or k[1].lower() in {l.lower() for l in levels})
+            and (not topics or k[2] in topics)
+        }
+        units = [{"language": k[0], "level": k[1], "topic": k[2]} for k in lesson_filters]
+        types = sorted({et for f in lesson_filters.values() for et in f}, key=EXERCISE_TYPES.index)
+        print(f"Retrying failed lessons in {len(units)} unit(s): {lesson_filters}")
+    else:
+        units = generator.units(languages, levels, topics)
+    if args.max_units:
+        units = units[: args.max_units]
+    generator.run(units, types, lesson_filters)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

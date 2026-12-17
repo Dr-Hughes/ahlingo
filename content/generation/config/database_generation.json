@@ -1,26 +1,31 @@
 {
-  "llm_servers": {
+  "llm": {
     "generation": {
-      "url": "http://localhost:11434/v1",
-      "api_key": "sk-no-key-required",
-      "model": "auto",
-      "temperature": 0.75,
-      "comment": "Model 'auto' will use the first available model from the server. Override with --generation-model flag."
+      "base_url": "https://omlx.tailed5a29.ts.net/v1",
+      "api_key": "",
+      "model": "Qwen4-35B-A3B-oQ8e-mtp",
+      "timeout": 900,
+      "max_tokens": 32768,
+      "structured_output": "json_schema",
+      "thinking_control": "chat_template_kwargs",
+      "schema_length_limits": true,
+      "thinking_sampling": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "presence_penalty": 0.0
+      },
+      "non_thinking_sampling": {
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20,
+        "presence_penalty": 1.5
+      },
+      "comment": "Any OpenAI-compatible endpoint. api_key may be empty for servers that need none. Overridable with --base-url/--api-key/--model or AHLINGO_LLM_BASE_URL/AHLINGO_LLM_API_KEY/AHLINGO_LLM_MODEL. The model must be named explicitly (no 'auto'). structured_output: 'json_schema' (response_format, constrained decoding) or 'tools' (forced tool call). thinking_control: 'chat_template_kwargs' sends {enable_thinking: bool}; 'none' sends nothing. schema_length_limits: send the schemas' generous maxLength caps (constrained decoding honours them on oMLX); set false for servers that reject the keyword."
     },
     "validation": {
-      "url": "http://192.168.0.167:11434/v1",
-      "api_key": "sk-no-key-required",
-      "model": "auto",
-      "temperature": 0.3,
-      "comment": "If model is 'auto' and not specified via --validation-model, will use the same model as generation."
+      "comment": "Unset keys inherit from llm.generation (same endpoint and model by default). Overridable with --validation-base-url/--validation-api-key/--validation-model or AHLINGO_VALIDATION_LLM_*."
     }
-  },
-  "exercise_temperatures": {
-    "conversations": 0.8,
-    "pairs": 0.68,
-    "translations": 0.72,
-    "fill_in_blank": 0.75,
-    "comment": "Per-exercise-type temperature overrides. Higher = more creative, lower = more consistent."
   },
   "languages": [
     "French",
@@ -60,10 +65,49 @@
   ],
   "generation_settings": {
     "lessons_per_combination": 10,
-    "max_retries": 5,
+    "vocab_per_lesson": 6,
+    "vocab_overgenerate": 2,
+    "vocab_topup": true,
+    "min_pairs": 5,
+    "fresh_on_repeat": true,
+    "batch_sizes": {
+      "vocabulary": 40,
+      "conversations": 20,
+      "translations": 40,
+      "fill_in_blank": 40,
+      "comment": "vocabulary = lessons per curriculum-spine call; others = exercises (one per lesson) per generation call. Failed batches are retried at half size."
+    },
+    "concurrency": 2,
+    "thinking_generation": false,
+    "thinking_validation": false,
+    "validate": true,
+    "validation_batch_size": 40,
     "validation_threshold": 6,
     "require_unambiguous_fill_in_blank": true,
-    "comment": "lessons_per_combination: Number of lessons to generate per (language, level, topic, exercise_type). max_retries: Retry attempts if generation or validation fails. validation_threshold: Minimum quality score (1-10) to accept. require_unambiguous_fill_in_blank: Reject ambiguous fill-in-blank exercises even if score >= threshold."
+    "similarity_threshold": 0.6,
+    "repair_rounds": 2,
+    "dedupe_prompt_limit": 150,
+    "validation_max_tokens": 32768,
+    "dictionary": {
+      "enabled": true,
+      "index_dir": "~/.cache/ahlingo/dictionaries",
+      "spellcheck_unknown": true,
+      "comment": "Wiktionary grounding of vocabulary (stress, gender, plural, gen. sg.) from <index_dir>/<languages.code>.sqlite, built with content/generation/utils/dictionary.py build. Missing index -> warning, no grounding. Wiktionary data is CC BY-SA 4.0: attribute it where it ships."
+    },
+    "languagetool": {
+      "enabled": true,
+      "language_map": {"uk": "uk-UA", "de": "de-DE", "pt": "pt-PT", "en": "en-US"},
+      "extra_disabled_rules": [],
+      "disabled_rules_by_language": {},
+      "ignore_spans_by_language": {},
+      "ignore_words": [],
+      "ignore_capitalized": true,
+      "comment": "Local LanguageTool (language_tool_python, Java >= 17) on target-language text; matches become repair issues. Defaults for disabled_categories/disabled_rules are in generation/utils/grammar_check.py (disabled_categories/disabled_rules set here replace the defaults; extra_disabled_rules adds; the per-language lists, keyed by languages.code, extend the defaults). Unavailable -> warning, stage skipped."
+    },
+    "exercise_temperatures": {
+      "comment": "Optional per-type temperature overrides (vocabulary, conversations, translations, fill_in_blank). Unset = the sampling profile of the thinking mode."
+    },
+    "comment": "lessons_per_combination: lessons (= exercises per type) per language/level/topic unit. vocab_overgenerate: extra words requested per lesson in the spine call; the best vocab_per_lesson accepted (dictionary-verified first, then reviewer score) are kept and surplus rejections are not repaired. vocab_topup: a lesson left with < min_pairs words (new, or stored by an earlier run) gets one small call for its missing words instead of being regenerated. fresh_on_repeat: an item failing a repair round with the same issues again is regenerated from scratch. repair_rounds: how many times rejected items are regenerated with the reviewer's issues as feedback. validation_threshold: minimum reviewer score (1-10)."
   },
   "image_generation": {
     "images_per_topic": 10,
@@ -86,5 +130,41 @@
     "timeout": 600,
     "temperature": 0.7,
     "validation_threshold": 6
+  },
+  "audio": {
+    "cache_dir": "~/.cache/ahlingo/audio",
+    "format": {
+      "codec": "libopus",
+      "bitrate": "24k",
+      "container": "webm",
+      "mime": "audio/webm",
+      "pad_ms": 60,
+      "trim_db": 40
+    },
+    "languages": {
+      "fr": {
+        "engine": "kokoro_http",
+        "voice": "kokoro ff_siwis",
+        "base_url": "https://omlx.tailed5a29.ts.net/v1",
+        "api_key": "",
+        "model": "Kokoro-82M-bf16",
+        "speakers": ["ff_siwis"],
+        "workers": 4,
+        "est_chars_per_sec": 500
+      },
+      "uk": {
+        "engine": "piper",
+        "voice": "piper uk_UA-ukrainian_tts-medium tetiana mykyta",
+        "model_path": "~/.cache/ahlingo/tts/piper-uk_UA-ukrainian_tts-medium",
+        "speakers": ["tetiana", "mykyta"],
+        "stress": "ukrainian-word-stress",
+        "stanza_dir": "~/.cache/ahlingo/tts/stanza",
+        "numbers": "num2words",
+        "threads": 2,
+        "workers": 4,
+        "est_chars_per_sec": 1000
+      }
+    },
+    "comment": "Pronunciation-audio packs (content/generate_audio.py), keyed by languages.code. engine: kokoro_http (OpenAI-style /v1/audio/speech) or piper (phoneme_type 'text' voices via onnxruntime). speakers: slot 0 is the default voice; in conversations the second distinct speaker uses slot 1 and further speakers alternate. voice: the label written to each pack and the manifest. stress: words use the DB stress; other text without U+0301 goes through this tagger. numbers: spell digits out (Piper text voices have no digits). Models live outside the repo (untrusted data). est_chars_per_sec is only for --dry-run estimates."
   }
 }

@@ -44,10 +44,10 @@ class DatabaseValidator:
         self,
         db_path: str,
         quality_threshold: int = 6,
-        base_url: str = "http://localhost:11434/v1",
-        api_key: str = "sk-no-key-required",
-        model: str = "auto",
-        temperature: float = 0.3,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        temperature: Optional[float] = None,
         debug: bool = False,
         no_think: bool = False,
     ):
@@ -59,10 +59,10 @@ class DatabaseValidator:
             quality_threshold: Minimum quality score (1-10) to keep exercises
             base_url: OpenAI-compatible server URL for the validation model
             api_key: API key for that server
-            model: Model name, or "auto" to use the server's first available model
+            model: Model name (required; no "auto")
             temperature: Sampling temperature for validation calls
             debug: Enable verbose validation-failure logging
-            no_think: Prepend /no_think to prompts (for Qwen3-style models)
+            no_think: Disable model thinking (chat_template_kwargs enable_thinking=false)
         """
         self.db_path = db_path
         self.quality_threshold = quality_threshold
@@ -489,10 +489,10 @@ def run_validation(
     no_think: bool = False,
     debug: bool = False,
     exercise_type: Optional[str] = None,
-    base_url: str = "http://localhost:11434/v1",
-    api_key: str = "sk-no-key-required",
-    model: str = "auto",
-    temperature: float = 0.3,
+    base_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Main function to run database validation.
@@ -506,13 +506,13 @@ def run_validation(
         report_path: Path to save validation report
         max_workers: Number of parallel workers (default: 5)
         batch_size: Number of exercises per batch (default: 50)
-        no_think: If True, prepend /no_think to prompts
+        no_think: If True, disable model thinking
         debug: If True, enable debug mode with prompt/response inspection
         exercise_type: Only validate specific exercise type (conversation, pair, translation, fill_in_blank)
         base_url: OpenAI-compatible server URL for the validation model
         api_key: API key for that server
-        model: Model name, or "auto" for the server's first available model
-        temperature: Sampling temperature for validation calls
+        model: Model name (required)
+        temperature: Sampling temperature override (None = sampling profile)
 
     Returns:
         Validation results dictionary
@@ -648,7 +648,7 @@ if __name__ == "__main__":
         help="Number of exercises per batch (default: 50)",
     )
     parser.add_argument(
-        "--nothink", action="store_true", help="Prepend /no_think to model prompts"
+        "--nothink", action="store_true", help="Disable model thinking"
     )
     parser.add_argument(
         "--debug",
@@ -658,18 +658,18 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    val_config = {
-        "url": "http://localhost:11434/v1",
-        "api_key": "sk-no-key-required",
-        "model": "auto",
-        "temperature": 0.3,
-    }
     config_file = Path(args.config)
+    cfg = {}
     if config_file.exists():
         with open(config_file, "r") as f:
-            val_config.update(json.load(f).get("llm_servers", {}).get("validation", {}))
+            cfg = json.load(f)
     else:
-        print(f"WARNING: config file not found at {config_file}, using defaults")
+        print(f"WARNING: config file not found at {config_file}; using env vars")
+    try:
+        from generation.core.llm_client import load_llm_settings
+    except ImportError:
+        from content.generation.core.llm_client import load_llm_settings
+    val_settings = load_llm_settings(cfg, "validation")
 
     # Run validation
     run_validation(
@@ -683,8 +683,7 @@ if __name__ == "__main__":
         batch_size=args.batch_size,
         no_think=args.nothink,
         debug=args.debug,
-        base_url=val_config["url"],
-        api_key=val_config["api_key"],
-        model=val_config["model"],
-        temperature=val_config["temperature"],
+        base_url=val_settings.base_url,
+        api_key=val_settings.api_key,
+        model=val_settings.model,
     )

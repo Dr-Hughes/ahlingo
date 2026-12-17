@@ -79,3 +79,13 @@ content/images/
 # Local AI-assistant tool configs
 .opencode/
 .claude/
+
+# Python virtualenv
+.venv/
+
+# Built content updates (content/database/publish_content.py)
+/dist/
+
+# SQLite side files
+*.db-shm
+*.db-wal
