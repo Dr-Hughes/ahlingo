@@ -1,0 +1,16 @@
+/* Base element styles on top of tokens.css. */
+html { font-family: var(--font-ui); font-size: 17px; line-height: 1.5; color: var(--ink); background: var(--page); }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--page); display: flex; flex-direction: column; }
+h1, h2, h3 { line-height: 1.2; margin: 0 0 .5rem; font-weight: 900; letter-spacing: -0.01em; }
+h1 { font-size: 1.9rem; } h2 { font-size: 1.3rem; margin-top: 2rem; }
+a { color: var(--frost-deep); }
+code, kbd, pre, textarea.mono { font-family: var(--font-code); font-variant-ligatures: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.muted { color: var(--ink-soft); }
+.logo { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none; color: var(--ink); }
+.logo__mark { font-size: 1.7rem; }
+.logo__word { font-size: 1.5rem; font-weight: 900; background: linear-gradient(90deg, #5e81ac, #2f7a46 55%, #b07a1e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .logo__word { background: linear-gradient(90deg, #88c0d0, #a3be8c 55%, #ebcb8b); -webkit-background-clip: text; background-clip: text; } }

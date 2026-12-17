@@ -1,0 +1,106 @@
+/*
+ * AhLingo soft UI, following AhLibrary's soft layer (docs/STYLE.md).
+ * Loads after the kit and app.css; never edit the kit itself.
+ * Rules: one rounded frame per window; cards are a tint of their accent, never
+ * a shadow or a stripe; controls are borderless; only the tab bar casts a shadow.
+ */
+body {
+  --on-accent: #fff;
+  --soft: color-mix(in srgb, var(--frost) 8%, var(--surface));
+  --soft-2: color-mix(in srgb, var(--frost) 15%, var(--surface));
+  --c0: var(--frost); --c1: var(--go); --c2: var(--sun-dark); --c3: var(--plum);
+  --r-card: 20px; --r-ctl: 12px;
+  background: var(--snow-2);
+  padding: clamp(0rem, 1.4vw, 1.2rem);
+  min-height: 100vh;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) body { --on-accent: #2e3440; background: var(--page); } }
+:root[data-theme='dark'] body { --on-accent: #2e3440; background: var(--page); }
+
+/* the frame */
+.frame { width: 100%; max-width: 92rem; min-height: calc(100vh - 2 * clamp(0rem, 1.4vw, 1.2rem)); margin: 0 auto; background: var(--surface); border-radius: 28px; display: flex; flex-direction: column; overflow: clip; }
+
+/* headings */
+h1 { font-size: 1.7rem; letter-spacing: -.02em; }
+h2 { font-size: 1.2rem; letter-spacing: -.02em; }
+
+/* cards: a tint of the accent */
+.card, .panel { background: color-mix(in srgb, var(--accent, var(--frost)) 10%, var(--surface)); box-shadow: none; border: 0; border-top: 0; border-radius: var(--r-card); }
+.panel { background: var(--soft); padding: 1.2rem 1.3rem; }
+.panel .card, .panel .stat { background: var(--surface); }
+button.card:hover, a.card:hover { background: color-mix(in srgb, var(--accent, var(--frost)) 18%, var(--surface)); box-shadow: none; transform: none; }
+
+/* controls */
+.button, button.button { border: 0; border-radius: var(--r-ctl); background: var(--soft-2); color: var(--frost-deep); padding: .55rem 1.15rem; font-weight: 800; }
+.button:hover { background: color-mix(in srgb, var(--frost) 26%, var(--surface)); }
+.button--primary, button.button--primary { background: var(--frost-deep); color: var(--on-accent); }
+.button--primary:hover, button.button--primary:hover { background: var(--frost); }
+.button--danger, button.button--danger { background: color-mix(in srgb, var(--stop) 14%, var(--surface)); color: var(--stop); }
+.button--danger:hover, button.button--danger:hover { background: color-mix(in srgb, var(--stop) 24%, var(--surface)); }
+.button:disabled { opacity: .5; cursor: default; }
+input, select, textarea { border: 0; background: var(--soft); border-radius: var(--r-ctl); padding: .55rem .85rem; }
+input:focus, select:focus, textarea:focus { background: var(--soft-2); box-shadow: 0 0 0 2px var(--frost); outline: none; }
+.chip { border: 0; background: color-mix(in srgb, var(--chip, var(--frost)) 16%, var(--surface)); padding: .2rem .75rem; }
+button.chip:hover { background: color-mix(in srgb, var(--chip, var(--frost)) 28%, var(--surface)); }
+.chip--on, button.chip--on:hover { background: var(--chip, var(--frost-deep)); color: var(--on-accent); }
+.nav-pill { border: 0; background: var(--soft); color: var(--ink-soft); }
+.nav-pill:hover { background: var(--soft-2); color: var(--ink); }
+
+/* section heads: title left, a quiet link right */
+.sec__head { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; margin-bottom: .9rem; flex-wrap: wrap; }
+.sec__head h2 { margin: 0; }
+.sec__head button { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .85rem; font-weight: 800; color: var(--frost-deep); }
+.sec__head button:hover { text-decoration: underline; }
+
+/* the square "go" button at the end of a card */
+.go { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 10px; background: var(--c, var(--frost-deep)); color: var(--on-accent); font-size: 1.3rem; line-height: 1; padding-bottom: 2px; flex: none; }
+
+/* stat tiles */
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.stat { background: var(--surface); border-radius: 16px; padding: .8rem .9rem; display: flex; flex-direction: column; gap: .1rem; }
+.stat b { display: flex; align-items: center; gap: .35rem; font-size: 1.35rem; line-height: 1.15; }
+.stat span { color: var(--ink-soft); font-size: .8rem; font-weight: 700; }
+
+/* thin progress meter */
+.meter { height: .45rem; border-radius: 999px; background: var(--soft-2); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--frost)); }
+
+@media (max-width: 720px) {
+  body { padding: 0; background: var(--surface); }
+  .frame { border-radius: 0; min-height: 100vh; }
+  h1 { font-size: 1.45rem; }
+  .button, button.button, input, select, textarea { min-height: 2.75rem; }
+  input, select, textarea { font-size: 16px; }
+}
+
+/* ---- page heads: icon, optional kicker, title, one line under it */
+.page-head { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.3rem; flex-wrap: wrap; }
+.page-head__icon { display: grid; place-items: center; width: 3.3rem; height: 3.3rem; border-radius: 16px; background: color-mix(in srgb, var(--c, var(--frost)) 16%, var(--surface)); flex: none; }
+.page-head__text { flex: 1; min-width: 12rem; }
+.page-head h1 { margin: 0; }
+.page-head p { margin: .1rem 0 0; color: var(--ink-soft); font-size: .9rem; }
+.kicker { margin: 0; color: var(--ink-soft); font-size: .75rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+
+/* ---- answer tiles: filled, no borders. States are tints. */
+.tile { display: block; width: 100%; padding: .8rem 1rem; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; text-align: left; cursor: pointer; transition: background .12s, box-shadow .12s, transform .12s; }
+.tile:hover:not(:disabled) { background: var(--soft-2); }
+.tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--frost); }
+.tile--on { background: var(--soft-2); box-shadow: inset 0 0 0 2px var(--frost); }
+.tile--right, .tile--right:disabled { background: color-mix(in srgb, var(--go) 22%, var(--surface)); color: var(--ink); }
+.tile--wrong, .tile--wrong:disabled { background: color-mix(in srgb, var(--stop) 20%, var(--surface)); color: var(--ink); }
+.tile--done { background: color-mix(in srgb, var(--go) 14%, var(--surface)); color: var(--ink-soft); }
+.tile:disabled { cursor: default; }
+.tile:disabled:not(.tile--right):not(.tile--wrong):not(.tile--done) { opacity: .6; }
+@media (prefers-reduced-motion: no-preference) { .tile--shake { animation: tile-shake 300ms; } }
+@keyframes tile-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+/* a hint or explanation after answering */
+.note { display: flex; gap: .7rem; align-items: flex-start; margin: 1rem 0 0; padding: .8rem 1rem; border-radius: 14px; background: color-mix(in srgb, var(--sun-dark) 14%, var(--surface)); line-height: 1.45; }
+
+/* ---- borderless list rows (AhLibrary .rows) */
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .2rem; }
+.list > li > :is(button, a, div) { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .6rem .7rem; border: 0; border-radius: 14px; background: none; color: var(--ink); font: inherit; text-align: left; }
+.list > li > :is(button, a):hover { background: var(--soft); cursor: pointer; }
+
+/* a small square holding an icon, tinted by --c */
+.icon-sq { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 12px; background: color-mix(in srgb, var(--c, var(--frost)) 18%, var(--surface)); flex: none; }

@@ -1,0 +1,33 @@
+{
+  "name": "ahlingo",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:web": "VITE_WEB=1 vite build --outDir dist-web --emptyOutDir",
+    "web": "npm run build:web && cd src-tauri && AHLINGO_WEB_LLM_HOSTS=${AHLINGO_WEB_LLM_HOSTS:-omlx.tailed5a29.ts.net} cargo run --release --features web --bin ahlingo-web --",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+    "tauri": "tauri",
+    "sync:content": "scripts/sync-content.sh",
+    "sync:kit": "scripts/sync-kit.sh",
+    "test:rust": "cd src-tauri && cargo test"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-http": "~2.9.0",
+    "@tauri-apps/plugin-opener": "~2.7.3"
+  }
+}
